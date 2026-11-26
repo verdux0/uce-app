@@ -1,0 +1,12 @@
+node_modules/
+dist/
+.env
+.env.*
+!.env.example
+*.log
+coverage/
+.DS_Store
+# Nunca subir datos reales
+*.sql.gz
+*.dump
+exports/

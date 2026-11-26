@@ -1,0 +1,119 @@
+import { api } from '../../lib/api';
+import type { Campaign, FormField, Product, ProductCategory } from '../tools/api';
+
+export interface UserSummary {
+  id: string;
+  email: string;
+  displayName: string;
+  status: 'pending' | 'active' | 'disabled';
+  roles: string[];
+  createdAt: string;
+}
+export interface UserDetail extends Omit<UserSummary, 'roles'> {
+  emailVerifiedAt: string | null;
+  roleIds: string[];
+  permissionKeys: string[];
+}
+export interface Role {
+  id: string;
+  key: string;
+  name: string;
+  description: string;
+  isDefault: boolean;
+  permissionKeys: string[];
+  userCount: number;
+}
+export interface Permission {
+  key: string;
+  description: string;
+}
+
+export const STATUS_LABEL = { pending: 'Sin confirmar', active: 'Activa', disabled: 'Desactivada' } as const;
+
+export const adminApi = {
+  users: (q: string) => api.get<{ users: UserSummary[] }>(`/users?q=${encodeURIComponent(q)}`).then((r) => r.users),
+  user: (id: string) => api.get<{ user: UserDetail }>(`/users/${id}`).then((r) => r.user),
+  setStatus: (id: string, status: 'active' | 'disabled') => api.patch(`/users/${id}/status`, { status }),
+  setRoles: (id: string, roleIds: string[]) => api.put(`/users/${id}/roles`, { roleIds }),
+  setPermissions: (id: string, permissionKeys: string[]) => api.put(`/users/${id}/permissions`, { permissionKeys }),
+  roles: () => api.get<{ roles: Role[] }>('/roles').then((r) => r.roles),
+  permissions: () => api.get<{ permissions: Permission[] }>('/roles/permissions').then((r) => r.permissions),
+  createRole: (body: { name: string; description: string; permissionKeys: string[] }) =>
+    api.post<{ id: string }>('/roles', body),
+  updateRole: (id: string, body: { name: string; description: string; permissionKeys: string[] }) =>
+    api.put(`/roles/${id}`, body),
+  deleteRole: (id: string) => api.del(`/roles/${id}`),
+};
+
+// ---------- Fase 3 ----------
+
+export interface PersonFull {
+  id: string;
+  name: string;
+  phone: string | null;
+  email: string | null;
+  location: string | null;
+  consentPurpose: string;
+  consentAt: string;
+  createdAt: string;
+}
+export interface SignatureRow {
+  id: string;
+  campaignName: string;
+  tableName: string | null;
+  date: string;
+  method: 'physical' | 'digital';
+  reviewStatus: 'pending' | 'valid' | 'rejected';
+  hasPerson: boolean;
+  createdAt: string;
+}
+export interface SignatureDetail extends Omit<SignatureRow, 'hasPerson' | 'createdAt'> {
+  personName: string | null;
+  formSchema: FormField[];
+  data: Record<string, string | number | boolean>;
+}
+export const REVIEW_LABEL = { pending: 'Pendiente', valid: 'Válida', rejected: 'Rechazada' } as const;
+export const METHOD_LABEL = { physical: 'En papel', digital: 'Digital' } as const;
+
+export interface ProductInput {
+  name: string;
+  category: ProductCategory;
+  subcategory: string;
+  description: string;
+  priceCents: number;
+  active: boolean;
+}
+export interface CampaignInput {
+  name: string;
+  description: string;
+  status: 'active' | 'closed';
+  formSchema: FormField[];
+}
+
+export const phase3Api = {
+  people: (q: string) => api.get<{ people: PersonFull[] }>(`/people?q=${encodeURIComponent(q)}`).then((r) => r.people),
+  person: (id: string) =>
+    api.get<{ person: PersonFull; tables: { id: string; name: string; registeredAt: string }[] }>(`/people/${id}`),
+  exportPerson: (id: string) => api.get<unknown>(`/people/${id}/export`),
+  updatePerson: (id: string, body: { name: string; phone: string; email: string; location: string }) =>
+    api.patch(`/people/${id}`, body),
+  deletePerson: (id: string) => api.del(`/people/${id}`),
+
+  signatures: (campaignId: string) =>
+    api.get<{ signatures: SignatureRow[] }>(`/signatures${campaignId ? `?campaignId=${campaignId}` : ''}`).then((r) => r.signatures),
+  signature: (id: string) => api.get<{ signature: SignatureDetail }>(`/signatures/${id}`).then((r) => r.signature),
+  review: (id: string, status: SignatureRow['reviewStatus']) => api.patch(`/signatures/${id}/review`, { status }),
+
+  campaigns: () => api.get<{ campaigns: Campaign[] }>('/campaigns').then((r) => r.campaigns),
+  createCampaign: (b: CampaignInput) => api.post('/campaigns', b),
+  updateCampaign: (id: string, b: CampaignInput) => api.put(`/campaigns/${id}`, b),
+
+  products: () => api.get<{ products: Product[] }>('/products?all=1').then((r) => r.products),
+  createProduct: (b: ProductInput) => api.post('/products', b),
+  updateProduct: (id: string, b: ProductInput) => api.put(`/products/${id}`, b),
+
+  setFlag: (key: string, enabled: boolean) => api.put(`/settings/flags/${key}`, { enabled }),
+};
+
+/** Permisos que dan acceso a alguna sección de Administración. */
+export const ADMIN_PERMISSIONS = ['users.view', 'people.view', 'signatures.view', 'signatures.manage', 'sales.manage', 'settings.manage'];

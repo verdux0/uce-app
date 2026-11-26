@@ -1,0 +1,27 @@
+{
+  "name": "uce-app",
+  "private": true,
+  "version": "0.1.0",
+  "description": "UCE App: aplicación interna de UCE (mesas, asistencia, personas, firmas, ventas, propaganda, eventos)",
+  "workspaces": [
+    "server",
+    "client"
+  ],
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "db:up": "docker compose up -d db",
+    "db:down": "docker compose down",
+    "migrate": "npm run migrate -w server",
+    "seed:demo": "npm run seed:demo -w server",
+    "dev": "node scripts/dev.mjs",
+    "dev:server": "npm run dev -w server",
+    "dev:client": "npm run dev -w client",
+    "build": "npm run build -w client",
+    "start": "npm run start -w server",
+    "typecheck": "npm run typecheck -w server && npm run typecheck -w client",
+    "test": "npm run test -w server",
+    "build:demo": "npm run build:demo -w client"
+  }
+}

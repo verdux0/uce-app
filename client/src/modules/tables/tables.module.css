@@ -1,0 +1,201 @@
+.cardTop {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
+}
+.cardTitle {
+  margin-bottom: var(--space-2);
+}
+.metaList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+.meta {
+  display: inline-flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  color: var(--color-text);
+}
+.meta svg {
+  flex-shrink: 0;
+  margin-top: 3px;
+  color: var(--color-text-muted);
+}
+.dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+/* ---------- Ficha ---------- */
+.detail {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+.facts {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+.description {
+  white-space: pre-line;
+}
+.attendBox {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+.placesBig {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  font-size: var(--font-size-lg);
+}
+.placesBig strong {
+  font-size: 2rem;
+}
+.progress {
+  height: 10px;
+  background: #ececf0;
+  border-radius: 999px;
+  overflow: hidden;
+}
+.progress progress {
+  appearance: none;
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: none;
+  background: transparent;
+}
+.progress progress::-webkit-progress-bar {
+  background: transparent;
+}
+.progress progress::-webkit-progress-value {
+  background: var(--color-primary);
+  border-radius: 999px;
+}
+.progress progress::-moz-progress-bar {
+  background: var(--color-primary);
+  border-radius: 999px;
+}
+
+/* ---------- Modo trabajo ---------- */
+.workHeader {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius);
+  background: var(--color-success-soft);
+  color: var(--color-success);
+  font-weight: 600;
+}
+.toolGrid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-3);
+}
+.tool {
+  text-decoration: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-height: 120px;
+  padding: var(--space-3);
+  border: 2px solid transparent;
+  border-radius: var(--radius);
+  font-size: var(--font-size-lg);
+  font-weight: 600;
+  cursor: pointer;
+}
+.toolMain {
+  background: var(--color-primary);
+  color: var(--color-on-primary);
+  min-height: 140px;
+}
+.toolSecondary {
+  background: var(--color-surface);
+  color: var(--color-secondary);
+  border-color: var(--color-secondary);
+}
+.toolOff {
+  cursor: not-allowed;
+  background: #ececf0;
+  color: var(--color-text-muted);
+  border-color: transparent;
+}
+.soon {
+  font-size: var(--font-size-sm);
+  font-weight: 500;
+}
+.summary {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: var(--space-3);
+}
+@media (min-width: 600px) {
+  .summary {
+    grid-template-columns: repeat(4, 1fr);
+  }
+}
+.stat {
+  display: flex;
+  flex-direction: column;
+  padding: var(--space-3);
+  background: var(--color-bg);
+  border-radius: var(--radius-sm);
+}
+.stat strong {
+  font-size: var(--font-size-xl);
+}
+
+.adminActions {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+@media (min-width: 600px) {
+  .adminActions {
+    flex-direction: row;
+    flex-wrap: wrap;
+  }
+}
+
+.formGrid {
+  display: grid;
+  gap: var(--space-4);
+}
+@media (min-width: 600px) {
+  .twoCols {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: var(--space-4);
+  }
+}
+.twoCols {
+  display: grid;
+  gap: var(--space-4);
+}
+.attendeeRow {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-3) 0;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.summaryTitle {
+  margin-bottom: var(--space-3);
+}
+.cardSummary {
+  margin-top: var(--space-2);
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
+}

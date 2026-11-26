@@ -1,0 +1,4 @@
+Para probarla: la app sigue funcionando en http://localhost:3100. Las cuentas de demostración usan la contraseña demo-uce-2026:
+- admin@demo.local: administración y seguridad.
+- creador@demo.local: creador de mesas.
+- usuario@demo.local: usuario normal.

@@ -1,0 +1,375 @@
+/* Sistema único de componentes. Todos los módulos usan estos estilos: no crear variantes locales. */
+
+/* ---------- Botón ---------- */
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-height: var(--tap-target);
+  padding: var(--space-2) var(--space-5);
+  border: 2px solid transparent;
+  border-radius: var(--radius);
+  font-weight: 600;
+  font-size: var(--font-size-base);
+  text-decoration: none;
+  cursor: pointer;
+  transition: background-color 0.15s, border-color 0.15s;
+}
+.button:disabled {
+  cursor: not-allowed;
+}
+.primary {
+  background: var(--color-primary);
+  color: var(--color-on-primary);
+}
+.primary:hover:not(:disabled) {
+  background: var(--color-primary-dark);
+}
+.secondary {
+  background: var(--color-surface);
+  color: var(--color-secondary);
+  border-color: var(--color-secondary);
+}
+.secondary:hover:not(:disabled) {
+  background: var(--color-bg);
+}
+.ghost {
+  background: transparent;
+  color: var(--color-secondary);
+}
+.ghost:hover:not(:disabled) {
+  background: rgb(0 0 0 / 0.05);
+}
+.danger {
+  background: var(--color-surface);
+  color: var(--color-error);
+  border-color: var(--color-error);
+}
+.danger:hover:not(:disabled) {
+  background: var(--color-error-soft);
+}
+/* Deshabilitado: gris con texto oscuro, para que se lea igualmente (no solo "apagado") */
+.button:disabled.primary,
+.button:disabled.secondary,
+.button:disabled.danger {
+  background: #e4e4e8;
+  color: var(--color-text-muted);
+  border-color: transparent;
+}
+.large {
+  min-height: 64px;
+  font-size: var(--font-size-lg);
+  padding: var(--space-3) var(--space-5);
+}
+.block {
+  display: flex;
+  width: 100%;
+}
+.spinner {
+  width: 1.1em;
+  height: 1.1em;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: spin 0.7s linear infinite;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* ---------- Tarjeta ---------- */
+.card {
+  background: var(--color-surface);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  padding: var(--space-4);
+}
+.cardLink {
+  display: block;
+  color: inherit;
+  text-decoration: none;
+}
+.cardLink:hover {
+  box-shadow: 0 0 0 2px var(--color-border), var(--shadow);
+}
+
+/* ---------- Campos de formulario ---------- */
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+.label {
+  font-weight: 600;
+}
+.optional {
+  font-weight: 400;
+  color: var(--color-text-muted);
+}
+.hint {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
+}
+.input {
+  min-height: var(--tap-target);
+  width: 100%;
+  padding: var(--space-2) var(--space-3);
+  border: 2px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  font-size: var(--font-size-base);
+}
+.input:focus-visible {
+  border-color: var(--color-secondary);
+}
+textarea.input {
+  min-height: 6rem;
+  resize: vertical;
+}
+.inputInvalid {
+  border-color: var(--color-error);
+}
+.fieldError {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-1);
+  color: var(--color-error);
+  font-weight: 500;
+}
+.checkbox {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: var(--tap-target);
+  cursor: pointer;
+}
+.checkbox input {
+  width: 22px;
+  height: 22px;
+  accent-color: var(--color-primary);
+  flex-shrink: 0;
+}
+
+/* ---------- Aviso ---------- */
+.alert {
+  display: flex;
+  gap: var(--space-3);
+  align-items: flex-start;
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-sm);
+  border-left: 4px solid;
+}
+.alert svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+.alert-info {
+  background: var(--color-info-soft);
+  border-color: var(--color-info);
+}
+.alert-success {
+  background: var(--color-success-soft);
+  border-color: var(--color-success);
+}
+.alert-error {
+  background: var(--color-error-soft);
+  border-color: var(--color-error);
+}
+.alert-warning {
+  background: #fff6db;
+  border-color: #8a6100;
+}
+
+/* ---------- Etiqueta (estado) ---------- */
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 2px var(--space-2);
+  border-radius: 999px;
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.badge-active {
+  background: var(--color-success-soft);
+  color: var(--color-success);
+}
+.badge-upcoming {
+  background: var(--color-info-soft);
+  color: var(--color-info);
+}
+.badge-finished {
+  background: #ececf0;
+  color: var(--color-text-muted);
+}
+.badge-accent {
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+}
+.badge-neutral {
+  background: #ececf0;
+  color: var(--color-text);
+}
+
+/* ---------- Cabecera de página ---------- */
+.pageHeader {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin-bottom: var(--space-5);
+}
+.backLink {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: var(--tap-target);
+  color: var(--color-text);
+  font-weight: 500;
+  text-decoration: none;
+  margin-bottom: var(--space-1);
+}
+
+/* ---------- Estados de carga y vacío ---------- */
+.center {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-6) var(--space-4);
+  text-align: center;
+  color: var(--color-text-muted);
+}
+
+/* ---------- Pestañas ---------- */
+.tabs {
+  display: flex;
+  gap: var(--space-1);
+  padding: var(--space-1);
+  background: #ececf0;
+  border-radius: var(--radius);
+  margin-bottom: var(--space-4);
+}
+.tab {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  border-radius: var(--radius-sm);
+  color: var(--color-text);
+  font-weight: 500;
+  text-decoration: none;
+}
+.tabActive {
+  background: var(--color-surface);
+  box-shadow: var(--shadow);
+  font-weight: 600;
+}
+
+/* ---------- Diálogo ---------- */
+.dialog {
+  border: none;
+  border-radius: var(--radius);
+  padding: var(--space-5);
+  width: min(92vw, 440px);
+  box-shadow: 0 10px 40px rgb(0 0 0 / 0.25);
+}
+.dialog::backdrop {
+  background: rgb(0 0 0 / 0.45);
+}
+.dialogActions {
+  display: flex;
+  flex-direction: column-reverse;
+  gap: var(--space-2);
+  margin-top: var(--space-5);
+}
+@media (min-width: 480px) {
+  .dialogActions {
+    flex-direction: row;
+    justify-content: flex-end;
+  }
+}
+
+/* ---------- Aviso flotante (toast) ---------- */
+.toastRegion {
+  position: fixed;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: calc(var(--nav-height) + var(--space-3) + env(safe-area-inset-bottom));
+  width: min(94vw, 480px);
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+@media (min-width: 900px) {
+  .toastRegion {
+    bottom: var(--space-5);
+  }
+}
+.toast {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius);
+  background: var(--color-secondary);
+  color: #fff;
+  box-shadow: 0 6px 24px rgb(0 0 0 / 0.25);
+}
+.toast p {
+  flex: 1;
+  font-weight: 500;
+}
+.toastAction {
+  min-height: 44px;
+  padding: 0 var(--space-3);
+  border: 2px solid #fff;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: #fff;
+  font-weight: 600;
+  cursor: pointer;
+}
+.toastClose {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border: none;
+  background: transparent;
+  color: #fff;
+  cursor: pointer;
+  border-radius: var(--radius-sm);
+}
+
+/* ---------- Utilidades de maquetación ---------- */
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.muted {
+  color: var(--color-text-muted);
+}
+.list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}

@@ -1,0 +1,58 @@
+import type { Request } from 'express';
+import { pool, type Db } from '../../db.ts';
+import { denied, hasPermission } from '../../http/auth.ts';
+import { conflict, forbidden, notFound } from '../../http/errors.ts';
+
+/**
+ * Para registrar actividad (persona, firma, venta, propaganda) en una mesa hace falta
+ * que la mesa esté ACTIVA y que el usuario ASISTA a ella (o tenga tables.manage).
+ */
+export async function assertCanRecord(req: Request, tableId: string, db: Db = pool) {
+  const { rows } = await db.query(
+    `SELECT table_status(starts_at, ends_at, status_override) AS status,
+            EXISTS (SELECT 1 FROM table_attendance a
+                     WHERE a.table_id = t.id AND a.user_id = $2 AND a.cancelled_at IS NULL) AS attending
+       FROM activity_tables t WHERE t.id = $1`,
+    [tableId, req.user!.id],
+  );
+  const t = rows[0];
+  if (!t) throw notFound('Esta mesa no existe o se ha borrado.');
+  if (!t.attending && !hasPermission(req, 'tables.manage')) {
+    await denied(req, 'table.record').catch(() => {});
+    throw forbidden('Para registrar en esta mesa tienes que asistir a ella.');
+  }
+  if (t.status !== 'active') {
+    throw conflict('table_not_active', 'Solo se puede registrar actividad mientras la mesa está activa.');
+  }
+}
+
+/**
+ * Deshacer o corregir un registro: lo puede hacer su autor (o tables.manage) mientras la mesa siga activa.
+ * `row` debe traer created_by y table_id.
+ */
+export async function assertCanUndo(req: Request, row: { created_by: string | null; table_id: string | null }) {
+  const own = row.created_by === req.user!.id;
+  if (!own && !hasPermission(req, 'tables.manage')) throw forbidden('Solo quien hizo el registro puede deshacerlo.');
+  if (!row.table_id) throw conflict('table_not_active', 'La mesa ya no existe.');
+  const { rows } = await pool.query(
+    `SELECT table_status(starts_at, ends_at, status_override) AS status FROM activity_tables WHERE id = $1`,
+    [row.table_id],
+  );
+  if (rows[0]?.status !== 'active' && !hasPermission(req, 'tables.manage')) {
+    throw conflict('table_not_active', 'La mesa ya ha terminado: pide a un administrador que lo corrija.');
+  }
+}
+
+/** Registra quién consulta, exporta o cambia datos sensibles (prompt maestro §8.6). */
+export async function logSensitiveAccess(
+  req: Request,
+  resource: string,
+  action: 'view' | 'export' | 'update' | 'delete',
+  resourceId?: string,
+  db: Db = pool,
+) {
+  await db.query(
+    'INSERT INTO sensitive_access_log (actor_id, resource, resource_id, action) VALUES ($1, $2, $3, $4)',
+    [req.user!.id, resource, resourceId ?? null, action],
+  );
+}
