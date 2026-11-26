@@ -21,6 +21,12 @@ export interface Campaign {
   status: 'active' | 'closed';
   formSchema: FormField[];
   signatureCount: number;
+  /** Fechas opcionales «2026-11-26». */
+  startsOn: string | null;
+  endsOn: string | null;
+  /** Activa y dentro de sus fechas: se pueden recoger firmas. */
+  current: boolean;
+  coverUrl: string | null;
 }
 
 export type ProductCategory = 'publications' | 'souvenirs' | 'electoral_packs';
@@ -78,6 +84,9 @@ export const toolsApi = {
     ),
   undoPerson: (recordId: string) => api.del(`/table-people/${recordId}`),
 
+  /** Campañas en curso (herramienta «Firma»). */
+  currentCampaigns: () => api.get<{ campaigns: Campaign[] }>('/campaigns?current=1').then((r) => r.campaigns),
+  /** En curso y próximas (inicio). */
   campaigns: () => api.get<{ campaigns: Campaign[] }>('/campaigns').then((r) => r.campaigns),
   addSignature: (
     tableId: string,

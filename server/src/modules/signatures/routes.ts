@@ -1,10 +1,11 @@
-import { Router } from 'express';
+import express, { Router } from 'express';
 import { z } from 'zod';
 import { pool, withTransaction } from '../../db.ts';
 import { hasPermission, requirePermission } from '../../http/auth.ts';
 import { decryptJson, encryptJson } from '../../http/crypto.ts';
 import { badRequest, notFound } from '../../http/errors.ts';
 import { logSecurity } from '../security/log.ts';
+import { detectImageType } from '../geo/external.ts';
 import { assertEnabled } from '../settings/routes.ts';
 import { assertCanRecord, assertCanUndo, logSensitiveAccess } from '../tools/access.ts';
 
@@ -21,14 +22,24 @@ export const formField = z.object({
 });
 export type FormField = z.infer<typeof formField>;
 
+const isoDay = z
+  .union([z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Fecha no válida.'), z.literal(''), z.null()])
+  .default(null)
+  .transform((v) => v || null);
+
 const campaignBody = z.object({
   name: z.string().trim().min(1, 'Escribe el nombre de la campaña.').max(120),
   description: z.string().trim().max(2000).default(''),
   status: z.enum(['active', 'closed']).default('active'),
+  startsOn: isoDay,
+  endsOn: isoDay,
   formSchema: z
     .array(formField)
     .max(20, 'Máximo 20 campos: pide solo los datos necesarios.')
     .refine((f) => new Set(f.map((x) => x.key)).size === f.length, 'Hay dos campos con la misma clave.'),
+}).refine((b) => !b.startsOn || !b.endsOn || b.endsOn >= b.startsOn, {
+  path: ['endsOn'],
+  message: 'Tiene que terminar después de empezar.',
 });
 
 /** DNI/NIE completos: prohibidos por defecto (prompt maestro §4.2). */
@@ -63,11 +74,28 @@ export function validateFormData(schema: FormField[], data: Record<string, unkno
   return out;
 }
 
+const toIsoDay = (d: Date) =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const day = (d: Date | string | null) => (d ? (typeof d === 'string' ? d.slice(0, 10) : toIsoDay(d)) : null);
+
+/** Columnas calculadas comunes: «en curso» y fecha de la portada. */
+const CAMPAIGN_SELECT = `
+  SELECT c.*, (SELECT count(*)::int FROM signature_records r WHERE r.campaign_id = c.id) AS signature_count,
+         (c.status = 'active' AND (c.starts_on IS NULL OR c.starts_on <= current_date)
+                              AND (c.ends_on IS NULL OR c.ends_on >= current_date)) AS is_current,
+         cc.updated_at AS cover_at
+    FROM signature_campaigns c LEFT JOIN campaign_covers cc ON cc.campaign_id = c.id`;
+
 const campaignApi = (r: any) => ({
   id: r.id,
   name: r.name,
   description: r.description,
   status: r.status,
+  startsOn: day(r.starts_on),
+  endsOn: day(r.ends_on),
+  /** En curso: activa y dentro de sus fechas (si las tiene). Solo en estas se pueden recoger firmas. */
+  current: r.is_current,
+  coverUrl: r.cover_at ? `/api/campaigns/${r.id}/cover?v=${new Date(r.cover_at).getTime()}` : null,
   formSchema: r.form_schema,
   signatureCount: r.signature_count ?? 0,
   createdAt: r.created_at,
@@ -76,12 +104,15 @@ const campaignApi = (r: any) => ({
 signaturesRouter.get('/campaigns', async (req, res) => {
   const manager = hasPermission(req, 'signatures.manage');
   if (!manager) await assertEnabled('signatures_enabled');
+  // ?current=1: solo las que están en curso (herramienta «Firma» de la mesa).
+  // Sin él: las activas que no han terminado (también las próximas, para el inicio). Gestión: todas.
+  const onlyCurrent = req.query.current === '1';
   const { rows } = await pool.query(
-    `SELECT c.*, (SELECT count(*)::int FROM signature_records r WHERE r.campaign_id = c.id) AS signature_count
-       FROM signature_campaigns c
-      WHERE $1 OR c.status = 'active'
-      ORDER BY c.status, c.created_at DESC`,
-    [manager],
+    `SELECT * FROM (${CAMPAIGN_SELECT}) c
+      WHERE ($1 OR (c.status = 'active' AND (c.ends_on IS NULL OR c.ends_on >= current_date)))
+        AND (NOT $2 OR c.is_current)
+      ORDER BY c.status, c.ends_on NULLS LAST, c.created_at DESC`,
+    [manager && !onlyCurrent, onlyCurrent],
   );
   res.json({ campaigns: rows.map(campaignApi) });
 });
@@ -89,25 +120,74 @@ signaturesRouter.get('/campaigns', async (req, res) => {
 signaturesRouter.post('/campaigns', requirePermission('signatures.manage'), async (req, res) => {
   const b = campaignBody.parse(req.body);
   const { rows } = await pool.query(
-    `INSERT INTO signature_campaigns (name, description, status, form_schema, created_by)
-     VALUES ($1, $2, $3, $4, $5) RETURNING *`,
-    [b.name, b.description, b.status, JSON.stringify(b.formSchema), req.user!.id],
+    `INSERT INTO signature_campaigns (name, description, status, form_schema, starts_on, ends_on, created_by)
+     VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
+    [b.name, b.description, b.status, JSON.stringify(b.formSchema), b.startsOn, b.endsOn, req.user!.id],
   );
   await logSecurity({ type: 'campaign_created', targetId: rows[0].id }, req);
-  res.status(201).json({ campaign: campaignApi(rows[0]) });
+  res.status(201).json({ campaign: await getCampaign(rows[0].id) });
 });
 
 signaturesRouter.put('/campaigns/:id', requirePermission('signatures.manage'), async (req, res) => {
   const id = uuid.parse(req.params.id);
   const b = campaignBody.parse(req.body);
-  const { rows } = await pool.query(
-    `UPDATE signature_campaigns SET name = $2, description = $3, status = $4, form_schema = $5
-      WHERE id = $1 RETURNING *`,
-    [id, b.name, b.description, b.status, JSON.stringify(b.formSchema)],
+  const { rowCount } = await pool.query(
+    `UPDATE signature_campaigns SET name = $2, description = $3, status = $4, form_schema = $5, starts_on = $6, ends_on = $7
+      WHERE id = $1`,
+    [id, b.name, b.description, b.status, JSON.stringify(b.formSchema), b.startsOn, b.endsOn],
   );
-  if (!rows[0]) throw notFound('Esta campaña no existe.');
+  if (!rowCount) throw notFound('Esta campaña no existe.');
   await logSecurity({ type: 'campaign_changed', targetId: id }, req);
-  res.json({ campaign: campaignApi(rows[0]) });
+  res.json({ campaign: await getCampaign(id) });
+});
+
+async function getCampaign(id: string) {
+  const { rows } = await pool.query(`${CAMPAIGN_SELECT} WHERE c.id = $1`, [id]);
+  if (!rows[0]) throw notFound('Esta campaña no existe.');
+  return campaignApi(rows[0]);
+}
+
+// ---------- Portada de la campaña ----------
+const MAX_COVER_BYTES = 3_000_000;
+
+/**
+ * Sube la portada como binario (image/jpeg, image/png o image/webp).
+ * El cliente la reduce y la vuelve a codificar antes de subirla, lo que además elimina los
+ * metadatos de la foto (p. ej. la ubicación GPS del móvil). El servidor comprueba el tipo real.
+ */
+signaturesRouter.put(
+  '/campaigns/:id/cover',
+  requirePermission('signatures.manage'),
+  express.raw({ type: ['image/jpeg', 'image/png', 'image/webp'], limit: MAX_COVER_BYTES }),
+  async (req, res) => {
+    const id = uuid.parse(req.params.id);
+    const bytes = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
+    const contentType = detectImageType(bytes);
+    if (!contentType) throw badRequest('La imagen tiene que ser JPG, PNG o WebP.');
+    const exists = await pool.query('SELECT 1 FROM signature_campaigns WHERE id = $1', [id]);
+    if (!exists.rowCount) throw notFound('Esta campaña no existe.');
+    await pool.query(
+      `INSERT INTO campaign_covers (campaign_id, content_type, bytes, updated_by) VALUES ($1, $2, $3, $4)
+       ON CONFLICT (campaign_id) DO UPDATE SET content_type = $2, bytes = $3, updated_by = $4, updated_at = now()`,
+      [id, contentType, bytes, req.user!.id],
+    );
+    await logSecurity({ type: 'campaign_cover_changed', targetId: id }, req);
+    res.json({ campaign: await getCampaign(id) });
+  },
+);
+
+signaturesRouter.delete('/campaigns/:id/cover', requirePermission('signatures.manage'), async (req, res) => {
+  const id = uuid.parse(req.params.id);
+  await pool.query('DELETE FROM campaign_covers WHERE campaign_id = $1', [id]);
+  res.json({ campaign: await getCampaign(id) });
+});
+
+signaturesRouter.get('/campaigns/:id/cover', async (req, res) => {
+  if (!hasPermission(req, 'signatures.manage')) await assertEnabled('signatures_enabled');
+  const id = uuid.parse(req.params.id);
+  const { rows } = await pool.query('SELECT content_type, bytes FROM campaign_covers WHERE campaign_id = $1', [id]);
+  if (!rows[0]) throw notFound();
+  res.set('Cache-Control', 'private, max-age=86400').type(rows[0].content_type).send(rows[0].bytes);
 });
 
 // ---------- Registros de firma ----------
@@ -127,9 +207,15 @@ signaturesRouter.post('/tables/:tableId/signatures', async (req, res) => {
   await assertCanRecord(req, tableId);
 
   const id = await withTransaction(async (db) => {
-    const c = await db.query(`SELECT form_schema, status FROM signature_campaigns WHERE id = $1`, [b.campaignId]);
+    const c = await db.query(
+      `SELECT form_schema,
+              (status = 'active' AND (starts_on IS NULL OR starts_on <= current_date)
+                                 AND (ends_on IS NULL OR ends_on >= current_date)) AS is_current
+         FROM signature_campaigns WHERE id = $1`,
+      [b.campaignId],
+    );
     if (!c.rows[0]) throw notFound('Esta campaña no existe.');
-    if (c.rows[0].status !== 'active') throw badRequest('Esta campaña está cerrada.');
+    if (!c.rows[0].is_current) throw badRequest('Esta campaña no está en curso (cerrada o fuera de sus fechas).');
     if (b.personId) {
       const p = await db.query('SELECT 1 FROM people WHERE id = $1', [b.personId]);
       if (!p.rowCount) throw notFound('Esta persona ya no existe.');

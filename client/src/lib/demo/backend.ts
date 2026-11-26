@@ -5,11 +5,13 @@
  * pero NO es una medida de seguridad: todo vive en el localStorage de quien la abre.
  */
 import { ApiError } from '../api';
+import { googleMapsUrl, parseMapsLink } from '../../../../shared/maps-link.ts';
 
 type Id = string;
-const KEY = 'uce-demo-v1';
+const KEY = 'uce-demo-v2';
 const RESEED_HOURS = 12;
 const uid = () => crypto.randomUUID();
+const dayOffset = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
 const now = () => new Date().toISOString();
 const inHours = (h: number) => new Date(Date.now() + h * 3_600_000).toISOString();
 
@@ -40,12 +42,12 @@ const ALL = Object.keys(PERMISSIONS);
 
 interface Role { id: Id; key: string; name: string; description: string; isDefault: boolean; permissionKeys: string[]; createdAt: string }
 interface User { id: Id; email: string; displayName: string; status: 'pending' | 'active' | 'disabled'; createdAt: string; roleIds: Id[]; permissionKeys: string[] }
-interface Table { id: Id; name: string; organizerId: Id; description: string; zone: string; address: string; lat: number | null; lng: number | null; startsAt: string; endsAt: string; maxAttendees: number; statusOverride: string | null; createdAt: string }
+interface Table { id: Id; name: string; organizerId: Id; description: string; zone: string; address: string; lat: number | null; lng: number | null; mapsUrl: string | null; wikidata: string | null; image: { url: string; creditUrl: string } | null; startsAt: string; endsAt: string; maxAttendees: number; statusOverride: string | null; createdAt: string }
 interface Attendance { tableId: Id; userId: Id; attendedAt: string; cancelledAt: string | null }
 interface Person { id: Id; name: string; phone: string | null; email: string | null; location: string | null; consentPurpose: string; consentAt: string; createdBy: Id; createdAt: string }
 interface TablePerson { id: Id; tableId: Id; personId: Id; createdBy: Id; createdAt: string }
 interface FormField { key: string; label: string; type: 'text' | 'number' | 'date' | 'checkbox'; required: boolean }
-interface Campaign { id: Id; name: string; description: string; status: 'active' | 'closed'; formSchema: FormField[]; createdAt: string }
+interface Campaign { id: Id; name: string; description: string; status: 'active' | 'closed'; startsOn: string | null; endsOn: string | null; cover: string | null; formSchema: FormField[]; createdAt: string }
 interface Signature { id: Id; campaignId: Id; tableId: Id | null; personId: Id | null; method: 'physical' | 'digital'; date: string; reviewStatus: 'pending' | 'valid' | 'rejected'; data: Record<string, unknown>; createdBy: Id; createdAt: string }
 interface Product { id: Id; name: string; category: string; subcategory: string; description: string; priceCents: number; active: boolean }
 interface Sale { id: Id; tableId: Id; totalCents: number; items: { productId: Id; quantity: number; unitPriceCents: number }[]; createdBy: Id; createdAt: string }
@@ -99,13 +101,14 @@ function seed(): State {
     user('marta@demo.local', 'Marta Ejemplo', ['registered', 'affiliate']),
   ];
   const creator = users[1].id;
-  const table = (name: string, zone: string, address: string, start: number, end: number, max: number): Table => ({
+  const table = (name: string, zone: string, address: string, start: number, end: number, max: number, lat: number | null = null, lng: number | null = null): Table => ({
     id: uid(), name, organizerId: creator, description: 'Mesa de demostración con datos ficticios.', zone, address,
-    lat: null, lng: null, startsAt: inHours(start), endsAt: inHours(end), maxAttendees: max, statusOverride: null, createdAt: now(),
+    lat, lng, mapsUrl: null, wikidata: null, image: null,
+    startsAt: inHours(start), endsAt: inHours(end), maxAttendees: max, statusOverride: null, createdAt: now(),
   });
   const tables = [
-    table('Mesa informativa Plaza Mayor', 'Centro', 'Plaza Mayor, junto a la fuente', -1, 2, 10),
-    table('Mesa en la facultad', 'Universidad', 'Entrada principal del campus', 20, 23, 6),
+    table('Mesa informativa Plaza Mayor', 'Centro', 'Plaza Mayor, junto a la fuente', -1, 2, 10, 40.4155, -3.7074),
+    table('Mesa en la facultad', 'Universidad', 'Entrada principal del campus', 20, 23, 6, 40.4502, -3.7271),
     table('Mesa del mercado', 'Barrio Norte', 'Puerta del mercado municipal', -170, -167, 8),
   ];
   const product = (name: string, category: string, subcategory: string, priceCents: number): Product => ({
@@ -139,11 +142,17 @@ function seed(): State {
     campaigns: [
       {
         id: uid(), name: 'Campaña de ejemplo', description: 'Campaña ficticia para probar la herramienta de firmas.', status: 'active', createdAt: now(),
+        startsOn: dayOffset(-3), endsOn: dayOffset(14), cover: null,
         formSchema: [
           { key: 'nombre', label: 'Nombre y apellidos', type: 'text', required: true },
           { key: 'municipio', label: 'Municipio', type: 'text', required: false },
           { key: 'acepta', label: 'Apoya la iniciativa', type: 'checkbox', required: true },
         ],
+      },
+      {
+        id: uid(), name: 'Iniciativa ficticia de primavera', description: 'Campaña de ejemplo que empieza más adelante.', status: 'active',
+        createdAt: now(), startsOn: dayOffset(10), endsOn: dayOffset(60), cover: null,
+        formSchema: [{ key: 'nombre', label: 'Nombre y apellidos', type: 'text', required: true }],
       },
     ],
     signatures: [],
@@ -224,6 +233,8 @@ function tableApi(t: Table) {
   const sales = db.sales.filter((s) => s.tableId === t.id);
   return {
     id: t.id, name: t.name, description: t.description, zone: t.zone, address: t.address, lat: t.lat, lng: t.lng,
+    mapsUrl: t.mapsUrl ?? (t.lat !== null && t.lng !== null ? googleMapsUrl(t.lat, t.lng) : null),
+    wikidata: t.wikidata, image: t.image,
     organizer: { id: t.organizerId, displayName: db.users.find((x) => x.id === t.organizerId)?.displayName ?? '—' },
     startsAt: t.startsAt, endsAt: t.endsAt, maxAttendees: t.maxAttendees, attendeeCount: activeAttendees(t.id).length,
     status: st, statusForced: t.statusOverride !== null, attending: activeAttendees(t.id).some((a) => a.userId === u.id), createdAt: t.createdAt,
@@ -258,8 +269,11 @@ function validateTable(b: any) {
   const max = Number(b.maxAttendees);
   if (!Number.isInteger(max) || max < 1) fields.maxAttendees = 'Tiene que haber al menos 1 plaza.';
   else if (max > 1000) fields.maxAttendees = 'Máximo 1000 plazas.';
+  const mapsUrl = String(b.mapsUrl ?? '').trim() || null;
+  if (mapsUrl && parseMapsLink(mapsUrl).kind === 'invalid') fields.mapsUrl = 'No es un enlace de Google Maps.';
   if (Object.keys(fields).length) throw bad('Revisa los campos marcados.', fields);
   return {
+    mapsUrl, wikidata: /^Q\d+$/.test(b.wikidata ?? '') ? (b.wikidata as string) : null,
     name, description: String(b.description ?? '').trim(), zone: String(b.zone ?? '').trim(), address: String(b.address ?? '').trim(),
     lat: b.lat ?? null, lng: b.lng ?? null, startsAt: new Date(start).toISOString(), endsAt: new Date(end).toISOString(), maxAttendees: max,
   };
@@ -295,6 +309,20 @@ const FULL_ID = /\b\d{8}\s*-?\s*[A-Za-z]\b|\b[XYZxyz]\s*-?\s*\d{7}\s*-?\s*[A-Za-
 const signaturesOn = () => {
   if (!db.flags.signatures_enabled) throw err(403, 'feature_disabled', 'Esta función está desactivada. Habla con un administrador.');
 };
+
+/** En la demo no hay servidor: la foto se pide directamente a Wikidata/Commons. */
+async function placePhoto(wikidata: string | null): Promise<Table['image']> {
+  if (!wikidata) return null;
+  try {
+    const r = await fetch(`https://www.wikidata.org/w/api.php?action=wbgetclaims&format=json&origin=*&property=P18&entity=${wikidata}`);
+    const file: string | undefined = (await r.json())?.claims?.P18?.[0]?.mainsnak?.datavalue?.value;
+    if (!file) return null;
+    const name = encodeURIComponent(file.replace(/ /g, '_'));
+    return { url: `https://commons.wikimedia.org/wiki/Special:FilePath/${name}?width=800`, creditUrl: `https://commons.wikimedia.org/wiki/File:${name}` };
+  } catch {
+    return null;
+  }
+}
 
 // ---------- Rutas ----------
 
@@ -353,18 +381,20 @@ route('GET', '/tables', (_p, _b, q) => {
   return { tables: list.map(tableApi) };
 });
 route('GET', '/tables/:id', (p) => ({ table: tableApi(getTable(p.id)) }));
-route('POST', '/tables', (_p, b) => {
+route('POST', '/tables', async (_p, b) => {
   need('tables.create');
-  const t: Table = { id: uid(), organizerId: me().id, statusOverride: null, createdAt: now(), ...validateTable(b) };
+  const v = validateTable(b);
+  const t: Table = { id: uid(), organizerId: me().id, statusOverride: null, createdAt: now(), image: await placePhoto(v.wikidata), ...v };
   db.tables.push(t);
   return { table: tableApi(t) };
 });
-route('PUT', '/tables/:id', (p, b) => {
+route('PUT', '/tables/:id', async (p, b) => {
   const t = getTable(p.id);
   if (!tableApi(t).can.edit) throw forbidden(status(t) === 'finished' ? 'La mesa ya ha terminado. Solo un administrador puede corregirla.' : undefined);
   const v = validateTable(b);
   const count = activeAttendees(t.id).length;
   if (v.maxAttendees < count) throw bad('Hay más asistentes que plazas.', { maxAttendees: `Ya hay ${count} asistentes: no puedes poner menos plazas.` });
+  if (v.wikidata !== t.wikidata) t.image = await placePhoto(v.wikidata);
   Object.assign(t, v);
   return { table: tableApi(t) };
 });
@@ -508,19 +538,48 @@ route('DELETE', '/people/:id', (p) => {
 });
 
 // Firmas
-const campaignApi = (c: Campaign) => ({ ...c, signatureCount: db.signatures.filter((s) => s.campaignId === c.id).length });
-route('GET', '/campaigns', () => {
+const today = () => dayOffset(0);
+const isCurrent = (c: Campaign) => c.status === 'active' && (!c.startsOn || c.startsOn <= today()) && (!c.endsOn || c.endsOn >= today());
+const campaignApi = (c: Campaign) => ({
+  id: c.id, name: c.name, description: c.description, status: c.status, formSchema: c.formSchema, createdAt: c.createdAt,
+  startsOn: c.startsOn, endsOn: c.endsOn, current: isCurrent(c), coverUrl: c.cover,
+  signatureCount: db.signatures.filter((s) => s.campaignId === c.id).length,
+});
+route('GET', '/campaigns', (_p, _b, q) => {
   const manager = can('signatures.manage');
   if (!manager) signaturesOn();
-  return { campaigns: db.campaigns.filter((c) => manager || c.status === 'active').map(campaignApi) };
+  const onlyCurrent = q.get('current') === '1';
+  const list = db.campaigns
+    .filter((c) => (onlyCurrent ? isCurrent(c) : manager || (c.status === 'active' && (!c.endsOn || c.endsOn >= today()))))
+    .sort((a, b) => (a.endsOn ?? '9999').localeCompare(b.endsOn ?? '9999'));
+  return { campaigns: list.map(campaignApi) };
+});
+const getCampaign = (id: Id) => db.campaigns.find((x) => x.id === id) ?? (() => { throw notFound('Esta campaña no existe.'); })();
+route('PUT', '/campaigns/:id/cover', (p, b) => {
+  need('signatures.manage');
+  const c = getCampaign(p.id);
+  if (typeof b !== 'string' || !/^data:image\/(jpeg|png|webp);base64,/.test(b)) throw bad('La imagen tiene que ser JPG, PNG o WebP.');
+  c.cover = b;
+  return { campaign: campaignApi(c) };
+});
+route('DELETE', '/campaigns/:id/cover', (p) => {
+  need('signatures.manage');
+  const c = getCampaign(p.id);
+  c.cover = null;
+  return { campaign: campaignApi(c) };
 });
 function campaignInput(b: any) {
-  if (!String(b.name ?? '').trim()) throw bad('Revisa los campos marcados.', { name: 'Escribe el nombre de la campaña.' });
-  return { name: b.name.trim(), description: String(b.description ?? ''), status: b.status === 'closed' ? 'closed' : 'active', formSchema: (b.formSchema ?? []) as FormField[] } as const;
+  const fields: Record<string, string> = {};
+  if (!String(b.name ?? '').trim()) fields.name = 'Escribe el nombre de la campaña.';
+  const startsOn = b.startsOn || null;
+  const endsOn = b.endsOn || null;
+  if (startsOn && endsOn && endsOn < startsOn) fields.endsOn = 'Tiene que terminar después de empezar.';
+  if (Object.keys(fields).length) throw bad('Revisa los campos marcados.', fields);
+  return { name: b.name.trim(), description: String(b.description ?? ''), status: b.status === 'closed' ? 'closed' : 'active', startsOn, endsOn, formSchema: (b.formSchema ?? []) as FormField[] } as const;
 }
 route('POST', '/campaigns', (_p, b) => {
   need('signatures.manage');
-  const c: Campaign = { id: uid(), createdAt: now(), ...campaignInput(b) };
+  const c: Campaign = { id: uid(), createdAt: now(), cover: null, ...campaignInput(b) };
   db.campaigns.push(c);
   return { campaign: campaignApi(c) };
 });
@@ -534,6 +593,7 @@ route('POST', '/tables/:tableId/signatures', (p, b) => {
   signaturesOn();
   assertCanRecord(p.tableId);
   const c = db.campaigns.find((x) => x.id === b.campaignId) ?? (() => { throw notFound('Esta campaña no existe.'); })();
+  if (!isCurrent(c)) throw bad('Esta campaña no está en curso (cerrada o fuera de sus fechas).');
   const fields: Record<string, string> = {};
   const data: Record<string, unknown> = {};
   for (const f of c.formSchema) {
@@ -645,6 +705,40 @@ route('DELETE', '/propaganda/:id', (p) => {
   assertCanUndo(r);
   db.propaganda = db.propaganda.filter((x) => x.id !== r.id);
   return { ok: true };
+});
+
+// Ubicación (en la demo, búsquedas directas a OpenStreetMap desde el navegador)
+route('GET', '/geo/search', async (_p, _b, q) => {
+  need('tables.create', 'tables.edit', 'tables.manage');
+  const term = (q.get('q') ?? '').trim();
+  if (term.length < 3) throw bad('Revisa los campos marcados.', { q: 'Escribe al menos 3 letras.' });
+  const url = `https://nominatim.openstreetmap.org/search?${new URLSearchParams({ q: term, format: 'jsonv2', limit: '6', countrycodes: 'es', addressdetails: '1', extratags: '1', 'accept-language': 'es' })}`;
+  let rows: any[];
+  try {
+    rows = await (await fetch(url)).json();
+  } catch {
+    throw err(502, 'geo_unavailable', 'El buscador de lugares no responde ahora. Prueba en un momento o pega un enlace de Google Maps.');
+  }
+  return {
+    places: rows.map((r) => {
+      const a = r.address ?? {};
+      const road = [a.road ?? a.pedestrian ?? a.square, a.house_number].filter(Boolean).join(' ');
+      const name = r.name || road || String(r.display_name).split(',')[0];
+      return {
+        label: String(r.display_name), name,
+        zone: a.suburb ?? a.neighbourhood ?? a.city_district ?? a.quarter ?? a.town ?? a.village ?? a.city ?? '',
+        address: [name !== road ? name : '', road, a.city ?? a.town ?? a.village].filter(Boolean).join(', '),
+        lat: Number(r.lat), lng: Number(r.lon),
+        wikidata: /^Q\d+$/.test(r.extratags?.wikidata ?? '') ? r.extratags.wikidata : null,
+      };
+    }),
+  };
+});
+route('GET', '/geo/resolve', (_p, _b, q) => {
+  const parsed = parseMapsLink(q.get('url') ?? '');
+  if (parsed.kind === 'short') throw bad('En la demo no se pueden abrir enlaces cortos: ábrelo en el navegador y pega la dirección completa.', { mapsUrl: 'Pega la dirección completa del enlace.' });
+  if (parsed.kind === 'invalid') throw bad(parsed.reason, { mapsUrl: parsed.reason });
+  return parsed;
 });
 
 // Ajustes
@@ -762,7 +856,7 @@ export async function demoRequest<T>(method: string, path: string, body?: unknow
     if (!match) continue;
     const params = Object.fromEntries(names.map((n, i) => [n, decodeURIComponent(match[i + 1])]));
     try {
-      const result = h(params, body ?? {}, url.searchParams) as T;
+      const result = (await h(params, body ?? {}, url.searchParams)) as T;
       save();
       return structuredClone(result);
     } catch (e) {

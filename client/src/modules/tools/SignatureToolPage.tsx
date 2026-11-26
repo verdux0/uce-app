@@ -13,7 +13,7 @@ import s from './tools.module.css';
 export function SignatureToolPage() {
   const { id = '' } = useParams();
   const done = useAfterSave(id);
-  const q = useQuery(() => toolsApi.campaigns(), []);
+  const q = useQuery(() => toolsApi.currentCampaigns(), []);
   const [campaign, setCampaign] = useState<Campaign | null>(null);
   const [person, setPerson] = useState<Picked | null>(null);
   const [pickingPerson, setPickingPerson] = useState(false);
@@ -46,7 +46,7 @@ export function SignatureToolPage() {
     return (
       <div className={s.page}>
         <PageHeader title="Firma" back={back} />
-        <EmptyState icon={<PenLine size={40} aria-hidden />} title="No hay campañas de firmas activas." />
+        <EmptyState icon={<PenLine size={40} aria-hidden />} title="No hay campañas de firmas en curso." />
       </div>
     );
   }

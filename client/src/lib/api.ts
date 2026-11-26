@@ -17,11 +17,11 @@ export class ApiError extends Error {
 /** Compilación de demostración para GitHub Pages: sin servidor, datos ficticios en el navegador. */
 export const IS_DEMO = __DEMO__;
 
-async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+async function request<T>(method: string, path: string, body?: unknown, contentType = 'application/json'): Promise<T> {
   if (__DEMO__) {
     // Import dinámico: en la compilación normal esta rama se elimina y la demo no se incluye.
     const { demoRequest } = await import('./demo/backend');
-    return demoRequest<T>(method, path, body);
+    return demoRequest<T>(method, path, body instanceof Blob ? await blobToDataUrl(body) : body);
   }
   let res: Response;
   try {
@@ -29,11 +29,11 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
       method,
       credentials: 'same-origin',
       headers: {
-        'content-type': 'application/json',
+        'content-type': contentType,
         // Cabecera anti-CSRF que el servidor exige en las peticiones que cambian datos.
         'x-requested-with': 'uce-app',
       },
-      body: body === undefined ? undefined : JSON.stringify(body),
+      body: body === undefined ? undefined : body instanceof Blob ? body : JSON.stringify(body),
     });
   } catch {
     throw new ApiError(0, 'network', 'No hay conexión. Comprueba tu internet y vuelve a intentarlo.');
@@ -52,4 +52,15 @@ export const api = {
   put: <T>(path: string, body: unknown = {}) => request<T>('PUT', path, body),
   patch: <T>(path: string, body: unknown = {}) => request<T>('PATCH', path, body),
   del: <T>(path: string) => request<T>('DELETE', path),
+  /** Sube un fichero binario (p. ej. una imagen ya reducida). */
+  putBinary: <T>(path: string, blob: Blob) => request<T>('PUT', path, blob, blob.type),
 };
+
+function blobToDataUrl(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(String(r.result));
+    r.onerror = reject;
+    r.readAsDataURL(blob);
+  });
+}

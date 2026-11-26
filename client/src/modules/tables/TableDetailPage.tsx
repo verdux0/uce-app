@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import {
   CircleCheck,
+  ExternalLink,
   Clock,
   Flag,
   Hourglass,
@@ -15,6 +16,7 @@ import {
   UserPlus,
   Users,
 } from 'lucide-react';
+import { PlaceImage } from '../../components/PlaceImage';
 import { useToast } from '../../components/Toast';
 import { Alert, Button, ButtonLink, Card, ConfirmDialog, LoadError, Loading, PageHeader, ui } from '../../components/ui';
 import { ApiError } from '../../lib/api';
@@ -236,6 +238,9 @@ export function Summary({ table }: { table: Table }) {
 function TableFacts({ table }: { table: Table }) {
   return (
     <Card className={s.facts}>
+      {(table.image || table.lat !== null) && (
+        <PlaceImage lat={table.lat} lng={table.lng} photo={table.image} alt={table.address || table.name} size="large" />
+      )}
       <span className={s.meta}>
         <Clock size={20} aria-hidden /> {formatRange(table.startsAt, table.endsAt)}
       </span>
@@ -256,6 +261,12 @@ function TableFacts({ table }: { table: Table }) {
         <Users size={20} aria-hidden /> {table.attendeeCount}/{table.maxAttendees} plazas
       </span>
       {table.description && <p className={s.description}>{table.description}</p>}
+      {table.mapsUrl && (
+        <a className={s.mapsLink} href={table.mapsUrl} target="_blank" rel="noreferrer">
+          <ExternalLink size={20} aria-hidden /> Abrir en Google Maps
+          <span className="visually-hidden">(se abre en otra pestaña)</span>
+        </a>
+      )}
     </Card>
   );
 }

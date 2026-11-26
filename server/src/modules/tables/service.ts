@@ -2,6 +2,8 @@ import type { Request } from 'express';
 import { pool, withTransaction, type Db } from '../../db.ts';
 import { hasPermission } from '../../http/auth.ts';
 import { conflict, notFound } from '../../http/errors.ts';
+import { fetchPlacePhoto } from '../geo/external.ts';
+import { googleMapsUrl } from '../geo/parse.ts';
 
 export type TableStatus = 'upcoming' | 'active' | 'finished';
 
@@ -19,9 +21,11 @@ const SELECT_TABLE = `
          (SELECT coalesce(sum(si.quantity), 0)::int FROM sales sa JOIN sale_items si ON si.sale_id = sa.id
            WHERE sa.table_id = t.id) AS s_units,
          (SELECT coalesce(sum(sa.total_cents), 0)::int FROM sales sa WHERE sa.table_id = t.id) AS s_revenue,
-         (SELECT coalesce(sum(pr.quantity), 0)::int FROM propaganda_records pr WHERE pr.table_id = t.id) AS s_material
+         (SELECT coalesce(sum(pr.quantity), 0)::int FROM propaganda_records pr WHERE pr.table_id = t.id) AS s_material,
+         ti.credit_url AS image_credit, ti.fetched_at AS image_at
     FROM activity_tables t
-    JOIN users u ON u.id = t.organizer_id`;
+    JOIN users u ON u.id = t.organizer_id
+    LEFT JOIN table_images ti ON ti.table_id = t.id`;
 
 /** Convierte una fila en la respuesta de la API, con lo que el usuario puede hacer. */
 export function toApi(row: any, req: Request) {
@@ -37,6 +41,12 @@ export function toApi(row: any, req: Request) {
     address: row.address,
     lat: row.lat,
     lng: row.lng,
+    /** Enlace guardado o, si solo hay coordenadas, uno generado. */
+    mapsUrl: row.maps_url ?? (row.lat !== null ? googleMapsUrl(row.lat, row.lng) : null),
+    wikidata: row.place_wikidata,
+    image: row.image_at
+      ? { url: `/api/tables/${row.id}/image?v=${new Date(row.image_at).getTime()}`, creditUrl: row.image_credit }
+      : null,
     startsAt: row.starts_at,
     endsAt: row.ends_at,
     maxAttendees: row.max_attendees,
@@ -136,4 +146,29 @@ export async function cancelAttendance(req: Request, tableId: string) {
       [tableId, req.user!.id],
     );
   });
+}
+
+/**
+ * Mantiene la imagen de referencia al día con el lugar elegido: si hay lugar de Wikidata con foto,
+ * se descarga (una vez) y se guarda; si se quita el lugar, se borra. Un fallo nunca impide guardar la mesa.
+ */
+export async function syncTableImage(tableId: string, wikidata: string | null) {
+  try {
+    if (!wikidata) {
+      await pool.query('DELETE FROM table_images WHERE table_id = $1', [tableId]);
+      return;
+    }
+    const photo = await fetchPlacePhoto(wikidata);
+    if (!photo) {
+      await pool.query('DELETE FROM table_images WHERE table_id = $1', [tableId]);
+      return;
+    }
+    await pool.query(
+      `INSERT INTO table_images (table_id, content_type, bytes, credit_url) VALUES ($1, $2, $3, $4)
+       ON CONFLICT (table_id) DO UPDATE SET content_type = $2, bytes = $3, credit_url = $4, fetched_at = now()`,
+      [tableId, photo.contentType, photo.bytes, photo.creditUrl],
+    );
+  } catch (err) {
+    console.warn(`No se pudo obtener la foto del lugar ${wikidata}:`, (err as Error).message);
+  }
 }

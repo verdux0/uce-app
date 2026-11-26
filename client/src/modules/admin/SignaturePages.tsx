@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router';
-import { Plus, Trash2 } from 'lucide-react';
+import { ImageUp, Plus, Trash2 } from 'lucide-react';
 import { useAuth } from '../../app/AuthContext';
 import { useToast } from '../../components/Toast';
 import {
@@ -23,6 +23,9 @@ import { formatDateTime } from '../../lib/dates';
 import { useForm } from '../../lib/useForm';
 import { useQuery } from '../../lib/useQuery';
 import type { FormField } from '../tools/api';
+import { CampaignCard } from '../tools/CampaignCard';
+import c from '../tools/campaign.module.css';
+import { prepareImage } from '../../lib/images';
 import { METHOD_LABEL, phase3Api, REVIEW_LABEL, type SignatureRow } from './api';
 import s from './admin.module.css';
 
@@ -181,15 +184,10 @@ export function CampaignsPage() {
         <ul className={ui.list}>
           {q.data.map((c) => (
             <li key={c.id}>
-              <Card to={`/admin/campanas/${c.id}`}>
-                <div className={s.userRow}>
-                  <strong>{c.name}</strong>
-                  <Badge tone={c.status === 'active' ? 'active' : 'finished'}>{c.status === 'active' ? 'Activa' : 'Cerrada'}</Badge>
-                </div>
-                <p className={ui.muted}>
-                  {c.formSchema.length} campos · {c.signatureCount} firmas
-                </p>
-              </Card>
+              <CampaignCard campaign={c} to={`/admin/campanas/${c.id}`} />
+              <p className={ui.muted}>
+                {c.formSchema.length} campos · {c.signatureCount} firmas
+              </p>
             </li>
           ))}
         </ul>
@@ -225,14 +223,40 @@ export function CampaignEditPage() {
   const toast = useToast();
   const q = useQuery(() => phase3Api.campaigns(), []);
   const existing = q.data?.find((c) => c.id === id);
-  const form = useForm({ name: '', description: '', status: 'active' as 'active' | 'closed' });
+  const form = useForm({ name: '', description: '', status: 'active' as 'active' | 'closed', startsOn: '', endsOn: '' });
   const [fields, setFields] = useState<FormField[]>([]);
+  // Portada: la nueva imagen (ya reducida) se sube al guardar; en una campaña nueva, justo después de crearla.
+  const [cover, setCover] = useState<{ blob: Blob; preview: string } | null>(null);
+  const [removeCover, setRemoveCover] = useState(false);
+  const [coverError, setCoverError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!existing) return;
-    form.setValues({ name: existing.name, description: existing.description, status: existing.status });
+    form.setValues({
+      name: existing.name,
+      description: existing.description,
+      status: existing.status,
+      startsOn: existing.startsOn ?? '',
+      endsOn: existing.endsOn ?? '',
+    });
     setFields(existing.formSchema);
   }, [existing?.id]);
+
+  useEffect(() => () => {
+    if (cover) URL.revokeObjectURL(cover.preview);
+  }, [cover]);
+
+  const pickCover = async (file: File | undefined) => {
+    setCoverError(null);
+    if (!file) return;
+    try {
+      const blob = await prepareImage(file);
+      setCover({ blob, preview: URL.createObjectURL(blob) });
+      setRemoveCover(false);
+    } catch (e) {
+      setCoverError((e as Error).message);
+    }
+  };
 
   const back = { to: '/admin/campanas', label: 'Campañas' };
   if (q.loading && !q.data) return <Loading />;
@@ -247,8 +271,10 @@ export function CampaignEditPage() {
       ...f,
       key: existing?.formSchema.find((e) => e.key === f.key) ? f.key : keyFrom(f.label, fields.slice(0, i).map((x) => x.key)),
     }));
-    if (isNew) await phase3Api.createCampaign({ ...v, formSchema: schema });
-    else await phase3Api.updateCampaign(id, { ...v, formSchema: schema });
+    const body = { ...v, startsOn: v.startsOn || null, endsOn: v.endsOn || null, formSchema: schema };
+    const saved = isNew ? await phase3Api.createCampaign(body) : await phase3Api.updateCampaign(id, body);
+    if (cover) await phase3Api.uploadCover(saved.id, cover.blob);
+    else if (removeCover) await phase3Api.deleteCover(saved.id);
     toast({ message: isNew ? 'Campaña creada.' : 'Campaña guardada.' });
     navigate('/admin/campanas');
   });
@@ -261,11 +287,48 @@ export function CampaignEditPage() {
           {form.error && <Alert tone="error">{Object.keys(form.error.fields).length ? 'Revisa los campos marcados.' : form.error.message}</Alert>}
           <TextField label="Nombre" {...form.field('name')} />
           <TextArea label="Descripción" optional {...form.field('description')} />
+          <div className={s.fieldRow}>
+            <TextField label="Empieza" optional type="date" hint="Sin fecha: desde ya." {...form.field('startsOn')} />
+            <TextField label="Termina" optional type="date" hint="Sin fecha: hasta cerrarla." {...form.field('endsOn')} />
+          </div>
           <Checkbox
-            label="Campaña activa (aparece en las mesas)"
+            label="Campaña activa"
+            hint="Aparece en el inicio y, dentro de sus fechas, en la herramienta «Firma» de las mesas."
             checked={form.values.status === 'active'}
             onChange={(e) => form.set('status', e.target.checked ? 'active' : 'closed')}
           />
+
+          <h2>Portada</h2>
+          <div className={c.coverEdit}>
+            {cover ? (
+              <img src={cover.preview} alt="Vista previa de la portada" className={c.coverPreview} />
+            ) : existing?.coverUrl && !removeCover ? (
+              <img src={existing.coverUrl} alt="Portada actual" className={c.coverPreview} />
+            ) : (
+              <p className={ui.muted}>Sin portada. Se verá en la tarjeta de la campaña en el inicio.</p>
+            )}
+            <div className={ui.row}>
+              <label className={`${c.fileLabel} ${ui.button} ${ui.secondary}`}>
+                <ImageUp size={20} aria-hidden />
+                {cover || existing?.coverUrl ? 'Cambiar imagen' : 'Elegir imagen'}
+                <input type="file" accept="image/*" onChange={(e) => pickCover(e.target.files?.[0])} />
+              </label>
+              {(cover || (existing?.coverUrl && !removeCover)) && (
+                <Button
+                  variant="ghost"
+                  icon={<Trash2 size={20} aria-hidden />}
+                  onClick={() => {
+                    setCover(null);
+                    setRemoveCover(true);
+                  }}
+                >
+                  Quitar portada
+                </Button>
+              )}
+            </div>
+            <p className={ui.muted}>La imagen se reduce antes de subirla y se le quitan los datos ocultos (como la ubicación GPS de la foto).</p>
+            {coverError && <Alert tone="error">{coverError}</Alert>}
+          </div>
 
           <h2>Formulario</h2>
           <Alert tone="info">

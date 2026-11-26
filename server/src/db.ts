@@ -1,6 +1,10 @@
 import pg from 'pg';
 import { config } from './config.ts';
 
+// Las columnas `date` (sin hora) se devuelven como texto «2026-11-26», no como Date:
+// así no cambian de día por la zona horaria del servidor.
+pg.types.setTypeParser(1082, (v: string) => v);
+
 export const pool = new pg.Pool({ connectionString: config.databaseUrl, max: 10 });
 
 export type Db = pg.Pool | pg.PoolClient;

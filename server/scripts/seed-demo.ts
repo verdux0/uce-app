@@ -80,6 +80,14 @@ if (hasProducts.rows[0].n === 0) {
   ]);
 }
 await pool.query(`UPDATE feature_flags SET enabled = true WHERE key = 'signatures_enabled'`);
+// Fase 3+: ubicación de ejemplo y fechas de campaña (no pisa lo que ya se haya editado).
+await pool.query(
+  `UPDATE activity_tables SET lat = 40.4155, lng = -3.7074 WHERE name = 'Mesa informativa Plaza Mayor' AND lat IS NULL`,
+);
+await pool.query(
+  `UPDATE signature_campaigns SET starts_on = current_date - 3, ends_on = current_date + 14
+    WHERE name = 'Campaña de ejemplo' AND starts_on IS NULL`,
+);
 
 console.log(`\nDatos de demostración listos. Contraseña de todas las cuentas: ${PASSWORD}`);
 for (const u of users) console.log(`  ${u.email.padEnd(22)} ${u.roles.join(', ')}`);

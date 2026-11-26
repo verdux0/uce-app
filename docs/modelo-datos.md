@@ -53,6 +53,16 @@ Las peticiones a la misma mesa se ejecutan **en serie**, así que dos personas n
 
 El resumen de cada mesa se calcula con subconsultas agregadas en `tables/service.ts` y nunca devuelve filas personales.
 
+## Ubicación y portadas (migración `005_places_and_covers.sql`)
+
+| Cambio | Notas |
+|---|---|
+| `activity_tables.maps_url` | Enlace de Google Maps tal como se pegó. |
+| `activity_tables.place_wikidata` | Lugar de Wikidata elegido en la búsqueda (para la foto). |
+| `table_images` | Foto de referencia descargada por el servidor, con `credit_url` (autoría y licencia en Commons). |
+| `signature_campaigns.starts_on` / `ends_on` | Fechas opcionales. «En curso» = activa y dentro de sus fechas. |
+| `campaign_covers` | Portada de la campaña (JPG, PNG o WebP). |
+
 ## Previsto
 
 - **Afiliación:** tabla aparte, cifrada y con acceso restringido. Su interruptor ya existe.

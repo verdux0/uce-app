@@ -1,5 +1,24 @@
 # Registro de cambios
 
+## [0.3.0] · 2026-11-26
+
+### Añadido
+
+- **Ubicación de mesas:**
+  - Se puede pegar un enlace de Google Maps, también los cortos de «Compartir».
+  - Buscador de zonas por nombre (OpenStreetMap) que rellena la zona y la dirección.
+  - Coordenadas a mano.
+  - Botón «Abrir en Google Maps».
+- **Imagen de referencia** en la tarjeta y la ficha de cada mesa: foto del lugar de Wikimedia Commons, con crédito, o un trozo de mapa de OpenStreetMap con marcador.
+- **Campañas de firmas como eventos:** fechas de inicio y fin, estado «En curso» o «Próximamente», y sección propia en el inicio.
+- **Portada de campaña:** se reduce y se limpia de metadatos (GPS) en el navegador, y el servidor comprueba el tipo real.
+- Todo lo anterior también en la demo de GitHub Pages.
+
+### Seguridad
+
+- Las peticiones a terceros pasan por el servidor (sin IP del usuario a terceros).
+- Protección SSRF al resolver enlaces cortos.
+
 ## [0.2.0] · 2026-11-26
 
 Fase 3: herramientas de la mesa.

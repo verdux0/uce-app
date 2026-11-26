@@ -4,6 +4,30 @@ Cada decisión técnica, con fecha y motivo. Las más recientes van arriba. Si u
 
 ---
 
+## D-018 · Campañas de firmas como eventos, con portada (26 nov 2026)
+
+- Las campañas tienen **fecha de inicio y de fin opcionales**.
+  - Están **en curso** si están activas y dentro de sus fechas. Solo en ese caso se pueden recoger firmas, y lo comprueba el servidor.
+  - El **inicio** muestra las campañas en curso y las próximas, ordenadas por la fecha de fin, junto a las mesas.
+- **Portada:** la sube `signatures.manage` y se guarda en `campaign_covers`, en la base de datos, hasta que exista la biblioteca (fase 4).
+  - El cliente reduce la imagen (máximo 1600 px) y la vuelve a codificar como JPEG. Así se pierden los metadatos EXIF, incluida la **ubicación GPS** del móvil.
+  - El servidor acepta solo JPG, PNG o WebP de hasta 3 MB, y comprueba el **tipo real por sus primeros bytes**, no por la cabecera.
+
+## D-017 · Ubicación de las mesas: enlace, búsqueda e imagen de referencia (26 nov 2026)
+
+- **Enlace de Google Maps:**
+  - Se leen las coordenadas de los formatos habituales (`/@lat,lng`, `!3d…!4d…`, `?q=`, `?ll=`, `api=1&query=`, coordenadas sueltas). El lector está en `shared/maps-link.ts` y lo comparten servidor y cliente.
+  - El enlace se guarda (`maps_url`) y se muestra como «Abrir en Google Maps». Si solo hay coordenadas, se genera un enlace.
+  - Los **enlaces cortos** (`maps.app.goo.gl`) los resuelve el servidor. Solo sigue redirecciones hacia dominios de Google (protección **SSRF**) y como máximo 5 saltos.
+- **Buscar zona por nombre:** con **Nominatim** (OpenStreetMap), sin librería. Se busca al pulsar un botón, porque sus normas no permiten búsqueda mientras se escribe.
+  - Para cumplir sus normas: 1 petición por segundo en cola, caché de 24 h, User-Agent identificable y un límite de 30 búsquedas por minuto y usuario.
+  - Resultados limitados a España.
+- **Imagen de referencia:**
+  - Si el lugar elegido tiene Wikidata con foto (P18), el servidor descarga una miniatura de **Wikimedia Commons** y la guarda en `table_images`, con el enlace a la autoría y la licencia.
+  - Si no hay foto, se muestra un **trozo de mapa de OpenStreetMap** con un marcador. Es un SVG con teselas, sin estilos en línea, por la CSP.
+  - Un fallo al buscar la foto nunca impide guardar la mesa.
+- **Privacidad:** en la app real, todas las peticiones a terceros (Nominatim, teselas, Wikidata/Commons, Google para enlaces cortos) las hace **el servidor**. El navegador no envía la IP del usuario a nadie y la CSP sigue siendo `'self'`. En la demo de Pages (sin servidor) van directas, y se avisa en la pantalla.
+
 ## D-016 · Demo en GitHub Pages (26 nov 2026)
 
 - **Pedido por el responsable del proyecto:** ver la app en `https://verdux0.github.io/uce-app/`.

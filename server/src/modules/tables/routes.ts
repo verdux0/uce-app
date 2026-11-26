@@ -2,9 +2,10 @@ import { Router, type Request } from 'express';
 import { z } from 'zod';
 import { pool, withTransaction } from '../../db.ts';
 import { denied, requirePermission } from '../../http/auth.ts';
-import { badRequest, forbidden } from '../../http/errors.ts';
+import { badRequest, forbidden, notFound } from '../../http/errors.ts';
 import { logSecurity } from '../security/log.ts';
-import { attend, cancelAttendance, getTable, getTableRow, listTables, toApi } from './service.ts';
+import { attend, cancelAttendance, getTable, getTableRow, listTables, syncTableImage, toApi } from './service.ts';
+import { parseMapsLink } from '../geo/parse.ts';
 
 export const tablesRouter = Router();
 tablesRouter.use(requirePermission('tables.view'));
@@ -22,6 +23,21 @@ const tableBody = z
     lng: optionalCoord(-180, 180),
     startsAt: z.coerce.date({ error: 'Indica cuándo empieza.' }),
     endsAt: z.coerce.date({ error: 'Indica cuándo termina.' }),
+    /** Enlace de Google Maps tal como lo pegó el usuario (se muestra como «Abrir en Google Maps»). */
+    mapsUrl: z
+      .string()
+      .trim()
+      .max(1000)
+      .nullable()
+      .default(null)
+      .transform((v) => v || null)
+      .refine((v) => !v || parseMapsLink(v).kind !== 'invalid', 'No es un enlace de Google Maps.'),
+    /** Lugar de Wikidata del resultado de búsqueda: sirve para la foto de referencia. */
+    wikidata: z
+      .string()
+      .regex(/^Q\d{1,12}$/)
+      .nullable()
+      .default(null),
     maxAttendees: z.coerce
       .number({ error: 'Indica cuántas plazas hay.' })
       .int('Las plazas deben ser un número entero.')
@@ -57,16 +73,20 @@ tablesRouter.get('/:id', async (req, res) => {
 tablesRouter.post('/', requirePermission('tables.create'), async (req, res) => {
   const b = tableBody.parse(req.body);
   const { rows } = await pool.query(
-    `INSERT INTO activity_tables (name, organizer_id, description, zone, address, lat, lng, starts_at, ends_at, max_attendees)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id`,
-    [b.name, req.user!.id, b.description, b.zone, b.address, b.lat, b.lng, b.startsAt, b.endsAt, b.maxAttendees],
+    `INSERT INTO activity_tables (name, organizer_id, description, zone, address, lat, lng, starts_at, ends_at, max_attendees,
+                                  maps_url, place_wikidata)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING id`,
+    [b.name, req.user!.id, b.description, b.zone, b.address, b.lat, b.lng, b.startsAt, b.endsAt, b.maxAttendees,
+     b.mapsUrl, b.wikidata],
   );
+  if (b.wikidata) await syncTableImage(rows[0].id, b.wikidata);
   res.status(201).json({ table: await getTable(req, rows[0].id) });
 });
 
 tablesRouter.put('/:id', async (req, res) => {
   const tableId = id.parse(req.params.id);
   const b = tableBody.parse(req.body);
+  let placeChanged = false;
   await withTransaction(async (db) => {
     // Bloquea la mesa para que nadie se apunte mientras se reduce la capacidad.
     await db.query('SELECT 1 FROM activity_tables WHERE id = $1 FOR UPDATE', [tableId]);
@@ -79,15 +99,26 @@ tablesRouter.put('/:id', async (req, res) => {
     }
     await db.query(
       `UPDATE activity_tables SET name = $2, description = $3, zone = $4, address = $5, lat = $6, lng = $7,
-              starts_at = $8, ends_at = $9, max_attendees = $10, updated_at = now()
+              starts_at = $8, ends_at = $9, max_attendees = $10, maps_url = $11, place_wikidata = $12, updated_at = now()
         WHERE id = $1`,
-      [tableId, b.name, b.description, b.zone, b.address, b.lat, b.lng, b.startsAt, b.endsAt, b.maxAttendees],
+      [tableId, b.name, b.description, b.zone, b.address, b.lat, b.lng, b.startsAt, b.endsAt, b.maxAttendees,
+       b.mapsUrl, b.wikidata],
     );
+    placeChanged = row.place_wikidata !== b.wikidata;
     if (row.status === 'finished') {
       await logSecurity({ type: 'table_corrected', severity: 'warning', targetId: tableId }, req, db);
     }
   });
+  if (placeChanged) await syncTableImage(tableId, b.wikidata);
   res.json({ table: await getTable(req, tableId) });
+});
+
+/** Imagen de referencia de la mesa (servida desde aquí: el navegador no contacta con Wikimedia). */
+tablesRouter.get('/:id/image', async (req, res) => {
+  const tableId = id.parse(req.params.id);
+  const { rows } = await pool.query('SELECT content_type, bytes FROM table_images WHERE table_id = $1', [tableId]);
+  if (!rows[0]) throw notFound();
+  res.set('Cache-Control', 'private, max-age=86400').type(rows[0].content_type).send(rows[0].bytes);
 });
 
 tablesRouter.delete('/:id', async (req, res) => {

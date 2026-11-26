@@ -23,6 +23,10 @@
 | Registro de accesos a datos sensibles (ver, exportar, corregir, borrar) | `sensitive_access_log` |
 | Interruptores de función comprobados en el servidor; cada cambio se registra como `critical` | `settings/routes.ts` |
 | Para registrar en una mesa hay que asistir a ella y que esté activa | `tools/access.ts` |
+| Servicios de terceros (OpenStreetMap, Wikimedia, Google) solo desde el servidor; la CSP sigue en `'self'` | `geo/external.ts` |
+| Enlaces cortos: solo redirecciones a dominios de Google, máximo 5 saltos (anti-SSRF) | `resolveShortLink` |
+| Imágenes subidas o descargadas: tipo real por sus primeros bytes, tamaño máximo y tipos permitidos | `detectImageType` |
+| Portadas sin metadatos (EXIF/GPS): se vuelven a codificar en el navegador | `client/src/lib/images.ts` |
 
 ## Pendiente (fase 6)
 

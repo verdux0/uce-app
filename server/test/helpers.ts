@@ -22,7 +22,8 @@ export function useTestApp() {
     await pool.query(
       `TRUNCATE users, sessions, email_tokens, activity_tables, table_attendance, security_log, user_roles,
                 user_permissions, people, table_people, signature_campaigns, signature_records, signature_form_data,
-                products, sales, sale_items, propaganda_records, sensitive_access_log CASCADE`,
+                products, sales, sale_items, propaganda_records, sensitive_access_log, table_images,
+                campaign_covers CASCADE`,
     );
     // TRUNCATE users CASCADE también vacía feature_flags (updated_by → users): se restauran apagados.
     await pool.query(

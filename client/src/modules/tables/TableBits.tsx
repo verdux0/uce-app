@@ -1,4 +1,5 @@
 import { CircleCheck, Clock, MapPin, Users } from 'lucide-react';
+import { PlaceImage } from '../../components/PlaceImage';
 import { Badge, Card } from '../../components/ui';
 import { formatRange } from '../../lib/dates';
 import { formatEuros } from '../../lib/money';
@@ -42,6 +43,11 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
 export function TableCard({ table }: { table: Table }) {
   return (
     <Card to={`/mesas/${table.id}`}>
+      {(table.image || table.lat !== null) && (
+        <div className={s.cardImage}>
+          <PlaceImage lat={table.lat} lng={table.lng} photo={table.image} alt={table.address || table.name} />
+        </div>
+      )}
       <div className={s.cardTop}>
         <StatusBadge status={table.status} />
         {table.attending && (

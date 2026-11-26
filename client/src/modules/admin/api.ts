@@ -87,6 +87,8 @@ export interface CampaignInput {
   name: string;
   description: string;
   status: 'active' | 'closed';
+  startsOn: string | null;
+  endsOn: string | null;
   formSchema: FormField[];
 }
 
@@ -105,8 +107,10 @@ export const phase3Api = {
   review: (id: string, status: SignatureRow['reviewStatus']) => api.patch(`/signatures/${id}/review`, { status }),
 
   campaigns: () => api.get<{ campaigns: Campaign[] }>('/campaigns').then((r) => r.campaigns),
-  createCampaign: (b: CampaignInput) => api.post('/campaigns', b),
-  updateCampaign: (id: string, b: CampaignInput) => api.put(`/campaigns/${id}`, b),
+  createCampaign: (b: CampaignInput) => api.post<{ campaign: Campaign }>('/campaigns', b).then((r) => r.campaign),
+  updateCampaign: (id: string, b: CampaignInput) => api.put<{ campaign: Campaign }>(`/campaigns/${id}`, b).then((r) => r.campaign),
+  uploadCover: (id: string, image: Blob) => api.putBinary<{ campaign: Campaign }>(`/campaigns/${id}/cover`, image),
+  deleteCover: (id: string) => api.del(`/campaigns/${id}/cover`),
 
   products: () => api.get<{ products: Product[] }>('/products?all=1').then((r) => r.products),
   createProduct: (b: ProductInput) => api.post('/products', b),

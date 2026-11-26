@@ -6,6 +6,7 @@ import { fromLocalInput, toLocalInput } from '../../lib/dates';
 import { useForm } from '../../lib/useForm';
 import { useQuery } from '../../lib/useQuery';
 import { tablesApi, type TableInput } from './api';
+import { LocationPicker } from './LocationPicker';
 import s from './tables.module.css';
 
 const empty = {
@@ -15,6 +16,8 @@ const empty = {
   address: '',
   lat: '',
   lng: '',
+  mapsUrl: '',
+  wikidata: '',
   startsAt: '',
   endsAt: '',
   maxAttendees: '10',
@@ -41,6 +44,9 @@ export function TableFormPage() {
       address: t.address,
       lat: t.lat?.toString() ?? '',
       lng: t.lng?.toString() ?? '',
+      // Solo el enlace que guardó alguien (no el generado a partir de las coordenadas).
+      mapsUrl: t.mapsUrl && !t.mapsUrl.includes('api=1&query=') ? t.mapsUrl : '',
+      wikidata: t.wikidata ?? '',
       startsAt: toLocalInput(t.startsAt),
       endsAt: toLocalInput(t.endsAt),
       maxAttendees: String(t.maxAttendees),
@@ -55,6 +61,8 @@ export function TableFormPage() {
       address: v.address,
       lat: numOrNull(v.lat),
       lng: numOrNull(v.lng),
+      mapsUrl: v.mapsUrl || null,
+      wikidata: v.wikidata || null,
       startsAt: fromLocalInput(v.startsAt),
       endsAt: fromLocalInput(v.endsAt),
       maxAttendees: Number(v.maxAttendees),
@@ -103,16 +111,14 @@ export function TableFormPage() {
             hint="Cuántas personas pueden asistir como máximo."
             {...form.field('maxAttendees')}
           />
+          <LocationPicker
+            value={form.values}
+            onChange={(patch) => form.setValues((v) => ({ ...v, ...patch }))}
+            errors={form.error?.fields ?? {}}
+          />
           <TextField label="Zona" optional placeholder="Ej.: Centro, Universidad…" {...form.field('zone')} />
           <TextField label="Dirección o punto de encuentro" optional {...form.field('address')} />
           <TextArea label="Descripción" optional {...form.field('description')} />
-          <details>
-            <summary>Coordenadas para el mapa (opcional)</summary>
-            <div className={s.twoCols}>
-              <TextField label="Latitud" optional inputMode="decimal" placeholder="40.4168" {...form.field('lat')} />
-              <TextField label="Longitud" optional inputMode="decimal" placeholder="-3.7038" {...form.field('lng')} />
-            </div>
-          </details>
           <Button type="submit" size="large" block loading={form.submitting}>
             {editing ? 'Guardar cambios' : 'Crear mesa'}
           </Button>

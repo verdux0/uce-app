@@ -1,0 +1,79 @@
+.cover,
+.placeholder {
+  display: block;
+  width: calc(100% + 2 * var(--space-4));
+  margin: calc(-1 * var(--space-4)) calc(-1 * var(--space-4)) var(--space-3);
+  aspect-ratio: 2 / 1;
+  max-height: 180px;
+  object-fit: cover;
+  border-radius: var(--radius) var(--radius) 0 0;
+}
+.placeholder {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--color-primary-soft);
+  color: var(--color-primary-dark);
+  max-height: 96px;
+}
+.top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
+}
+.kind {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
+}
+.dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.title {
+  font-size: var(--font-size-lg);
+  margin-bottom: var(--space-1);
+}
+.meta {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.meta svg {
+  color: var(--color-text-muted);
+}
+.description {
+  margin-top: var(--space-2);
+  color: var(--color-text-muted);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.coverEdit {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+.coverPreview {
+  width: 100%;
+  aspect-ratio: 2 / 1;
+  object-fit: cover;
+  border-radius: var(--radius-sm);
+}
+.fileLabel {
+  align-self: flex-start;
+}
+.fileLabel input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+.fileLabel:focus-within {
+  box-shadow: var(--focus-ring);
+}

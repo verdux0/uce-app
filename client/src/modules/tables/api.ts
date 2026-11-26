@@ -11,6 +11,11 @@ export interface Table {
   address: string;
   lat: number | null;
   lng: number | null;
+  /** Enlace de Google Maps guardado o generado a partir de las coordenadas. */
+  mapsUrl: string | null;
+  wikidata: string | null;
+  /** Foto de referencia del lugar (Wikimedia Commons), si la hay. */
+  image: { url: string; creditUrl: string } | null;
   startsAt: string;
   endsAt: string;
   maxAttendees: number;
@@ -31,6 +36,8 @@ export interface TableInput {
   address: string;
   lat: number | null;
   lng: number | null;
+  mapsUrl: string | null;
+  wikidata: string | null;
   startsAt: string;
   endsAt: string;
   maxAttendees: number;
