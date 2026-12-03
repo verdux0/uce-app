@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useNavigate, useParams } from 'react-router';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { ImageUp, Plus, Trash2 } from 'lucide-react';
 import { useAuth } from '../../app/AuthContext';
 import { useToast } from '../../components/Toast';
@@ -23,7 +23,7 @@ import { formatDateTime } from '../../lib/dates';
 import { useForm } from '../../lib/useForm';
 import { useQuery } from '../../lib/useQuery';
 import type { FormField } from '../tools/api';
-import { CampaignCard } from '../tools/CampaignCard';
+import { CampaignCard, GoalProgress } from '../tools/CampaignCard';
 import c from '../tools/campaign.module.css';
 import { prepareImage } from '../../lib/images';
 import { METHOD_LABEL, phase3Api, REVIEW_LABEL, type SignatureRow } from './api';
@@ -31,9 +31,15 @@ import s from './admin.module.css';
 
 const reviewTone = (st: SignatureRow['reviewStatus']) => (st === 'valid' ? 'active' : st === 'rejected' ? 'finished' : 'upcoming');
 
-/** Listado de firmas: sin el contenido del formulario (ese solo se ve en el detalle, y queda registrado). */
+/**
+ * Listado de firmas: sin el contenido del formulario (ese solo se ve en el detalle, y queda registrado).
+ * Filtrado por campaña es el registro completo de la campaña: todas sus firmas, de cualquier mesa,
+ * con quién y cuándo las registró. (?campana=<id> llega desde la ficha de la campaña.)
+ */
 export function SignaturesPage() {
-  const [campaignId, setCampaignId] = useState('');
+  const [params, setParams] = useSearchParams();
+  const campaignId = params.get('campana') ?? '';
+  const setCampaignId = (v: string) => setParams(v ? { campana: v } : {}, { replace: true });
   const campaigns = useQuery(() => phase3Api.campaigns(), []);
   const list = useQuery(() => phase3Api.signatures(campaignId), [campaignId]);
   const back = { to: '/admin', label: 'Administración' };
@@ -65,11 +71,14 @@ export function SignaturesPage() {
         <Loading />
       ) : list.error ? (
         <LoadError message={list.error.message} onRetry={list.reload} />
-      ) : list.data?.length ? (
+      ) : list.data?.signatures.length ? (
         <>
-          <p className={ui.muted}>{list.data.length} firmas</p>
+          <p className={ui.muted}>
+            {list.data.total} {list.data.total === 1 ? 'firma' : 'firmas'}
+            {list.data.total > list.data.signatures.length && ` (se muestran las ${list.data.signatures.length} más recientes; el resto, en Consultar datos)`}
+          </p>
           <ul className={ui.list}>
-            {list.data.map((r) => (
+            {list.data.signatures.map((r) => (
               <li key={r.id}>
                 <Card to={`/admin/firmas/${r.id}`}>
                   <div className={s.userRow}>
@@ -79,6 +88,7 @@ export function SignaturesPage() {
                   <p className={ui.muted}>
                     {formatDateTime(r.createdAt)} · {METHOD_LABEL[r.method]}
                     {r.tableName && ` · ${r.tableName}`}
+                    {r.createdByName && ` · registra ${r.createdByName}`}
                   </p>
                 </Card>
               </li>
@@ -223,7 +233,8 @@ export function CampaignEditPage() {
   const toast = useToast();
   const q = useQuery(() => phase3Api.campaigns(), []);
   const existing = q.data?.find((c) => c.id === id);
-  const form = useForm({ name: '', description: '', status: 'active' as 'active' | 'closed', startsOn: '', endsOn: '' });
+  const { can } = useAuth();
+  const form = useForm({ name: '', description: '', status: 'active' as 'active' | 'closed', startsOn: '', endsOn: '', goal: '' });
   const [fields, setFields] = useState<FormField[]>([]);
   // Portada: la nueva imagen (ya reducida) se sube al guardar; en una campaña nueva, justo después de crearla.
   const [cover, setCover] = useState<{ blob: Blob; preview: string } | null>(null);
@@ -238,6 +249,7 @@ export function CampaignEditPage() {
       status: existing.status,
       startsOn: existing.startsOn ?? '',
       endsOn: existing.endsOn ?? '',
+      goal: existing.goal === null ? '' : String(existing.goal),
     });
     setFields(existing.formSchema);
   }, [existing?.id]);
@@ -271,7 +283,8 @@ export function CampaignEditPage() {
       ...f,
       key: existing?.formSchema.find((e) => e.key === f.key) ? f.key : keyFrom(f.label, fields.slice(0, i).map((x) => x.key)),
     }));
-    const body = { ...v, startsOn: v.startsOn || null, endsOn: v.endsOn || null, formSchema: schema };
+    const goal = v.goal.trim() === '' ? null : Number(v.goal);
+    const body = { ...v, goal, startsOn: v.startsOn || null, endsOn: v.endsOn || null, formSchema: schema };
     const saved = isNew ? await phase3Api.createCampaign(body) : await phase3Api.updateCampaign(id, body);
     if (cover) await phase3Api.uploadCover(saved.id, cover.blob);
     else if (removeCover) await phase3Api.deleteCover(saved.id);
@@ -282,11 +295,36 @@ export function CampaignEditPage() {
   return (
     <div className={ui.stack}>
       <PageHeader title={isNew ? 'Nueva campaña' : existing!.name} back={back} />
+      {existing && (
+        <Card>
+          <div className={ui.stack}>
+            {existing.goal !== null ? (
+              <GoalProgress count={existing.signatureCount} goal={existing.goal} />
+            ) : (
+              <p>
+                <strong>{existing.signatureCount}</strong> firmas recogidas.
+              </p>
+            )}
+            {can('signatures.view') && (
+              <Link to={`/admin/firmas?campana=${existing.id}`}>Ver el registro completo de firmas (de todas las mesas)</Link>
+            )}
+          </div>
+        </Card>
+      )}
       <Card>
         <form className={ui.stack} onSubmit={save} noValidate>
           {form.error && <Alert tone="error">{Object.keys(form.error.fields).length ? 'Revisa los campos marcados.' : form.error.message}</Alert>}
           <TextField label="Nombre" {...form.field('name')} />
           <TextArea label="Descripción" optional {...form.field('description')} />
+          <TextField
+            label="Objetivo de firmas"
+            optional
+            type="number"
+            inputMode="numeric"
+            min={1}
+            hint="Se muestra como barra de progreso en la tarjeta de la campaña."
+            {...form.field('goal')}
+          />
           <div className={s.fieldRow}>
             <TextField label="Empieza" optional type="date" hint="Sin fecha: desde ya." {...form.field('startsOn')} />
             <TextField label="Termina" optional type="date" hint="Sin fecha: hasta cerrarla." {...form.field('endsOn')} />

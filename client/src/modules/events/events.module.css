@@ -1,0 +1,96 @@
+/* Inicio y Eventos comparten estructura: grupos de tarjetas bien separados. */
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-7);
+}
+.page > header > div {
+  margin-bottom: 0;
+}
+.group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+.groupHeader {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+.groupHeader a {
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* Interruptores de categoría */
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  border: none;
+}
+.chipsBar {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.chipsActions {
+  display: flex;
+  gap: var(--space-4);
+}
+.linkButton {
+  min-height: 44px;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--color-primary);
+  font-weight: 600;
+  font-size: var(--font-size-base);
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+/* Tarjeta de evento */
+.top {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
+}
+.title {
+  margin-bottom: var(--space-2);
+}
+.metaList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+.meta {
+  display: inline-flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+.meta svg {
+  flex-shrink: 0;
+  margin-top: 3px;
+  color: var(--color-text-muted);
+}
+.description {
+  white-space: pre-line;
+}
+.form {
+  display: grid;
+  gap: var(--space-4);
+}
+.twoCols {
+  display: grid;
+  gap: var(--space-4);
+}
+@media (min-width: 600px) {
+  .twoCols {
+    grid-template-columns: 1fr 1fr;
+  }
+}

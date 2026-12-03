@@ -3,7 +3,7 @@ import { after, describe, test } from 'node:test';
 import { pool } from '../src/db.ts';
 import { setExternalFetch } from '../src/modules/geo/external.ts';
 import { parseMapsLink } from '../src/modules/geo/parse.ts';
-import { baseUrl, iso, HOUR, tableInput, userWithRoles, useTestApp } from './helpers.ts';
+import { baseUrl, iso, HOUR, tableInput, userWithRoles, useTestApp, withSignatures } from './helpers.ts';
 
 useTestApp();
 after(() => setExternalFetch(null));
@@ -152,16 +152,17 @@ describe('Campañas: fechas y portada', () => {
     assert.equal(future.current, false);
     assert.equal(now.current, true);
 
-    const user = await userWithRoles(['registered']);
+    const user = await userWithRoles(['registered', 'affiliate']);
     const list = (await user.client.get('/campaigns')).body.campaigns.map((c: any) => c.name);
     assert.deepEqual(list.sort(), ['Ahora', 'Futura'], 'el inicio muestra en curso y próximas, no las pasadas');
     const current = (await user.client.get('/campaigns?current=1')).body.campaigns.map((c: any) => c.name);
     assert.deepEqual(current, ['Ahora']);
 
     const creator = await userWithRoles(['registered', 'table_creator']);
-    const table = (await creator.client.post('/tables', tableInput())).body.table;
+    // La mesa recoge firmas para la campaña futura: todavía no se puede firmar.
+    const table = (await creator.client.post('/tables', tableInput({ functions: withSignatures(future.id) }))).body.table;
     await user.client.post(`/tables/${table.id}/attend`);
-    const res = await user.client.post(`/tables/${table.id}/signatures`, { campaignId: future.id, method: 'digital', data: {} });
+    const res = await user.client.post(`/tables/${table.id}/signatures`, { method: 'digital', data: {} });
     assert.equal(res.status, 400);
     assert.match(res.body.error.message, /no está en curso/);
   });

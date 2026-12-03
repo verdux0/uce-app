@@ -12,7 +12,7 @@ export function PersonToolPage() {
 
   return (
     <div className={s.page}>
-      <PageHeader title="Persona" back={{ to: `/mesas/${id}`, label: 'Volver a la mesa' }} />
+      <PageHeader title="Contacto" back={{ to: `/mesas/${id}`, label: 'Volver a la mesa' }} />
       <PersonPicker
         tableId={id}
         onPicked={({ person, recordId, alreadyRegistered }) =>

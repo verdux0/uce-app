@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router';
+import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation } from 'react-router';
 import { AuthProvider, useAuth } from './AuthContext';
 import { Layout } from './Layout';
 import { ToastProvider } from '../components/Toast';
@@ -18,7 +18,10 @@ import { AccountPage } from '../modules/account/AccountPage';
 import { ContactPage } from '../modules/contact/ContactPage';
 import { MenuPage } from '../modules/menu/MenuPage';
 import { EventsPage } from '../modules/events/EventsPage';
+import { EventDetailPage, EventFormPage } from '../modules/events/EventFormPage';
 import { LibraryPage } from '../modules/library/LibraryPage';
+import { DocumentFormPage } from '../modules/library/DocumentFormPage';
+import { DataExplorerPage } from '../modules/admin/DataExplorerPage';
 import { AdminPage, RolesPage, UsersPage } from '../modules/admin/AdminPage';
 import { PeoplePage, PersonDetailPage } from '../modules/admin/PeoplePages';
 import { CampaignEditPage, CampaignsPage, SignatureDetailPage, SignaturesPage } from '../modules/admin/SignaturePages';
@@ -43,9 +46,9 @@ function RequireAuth({ children }: { children: ReactNode }) {
 }
 
 /** Oculta una sección si no hay permiso (el servidor la protege igualmente). */
-function RequirePermission({ anyOf, children }: { anyOf: string[]; children: ReactNode }) {
+function RequirePermission({ anyOf, children }: { anyOf: string[]; children?: ReactNode }) {
   const { can } = useAuth();
-  return anyOf.some(can) ? children : <NotFoundPage />;
+  return anyOf.some(can) ? (children ?? <Outlet />) : <NotFoundPage />;
 }
 
 /** Las pantallas de acceso no tienen sentido con sesión iniciada. */
@@ -72,18 +75,26 @@ export function App() {
 
             <Route element={<RequireAuth><Layout /></RequireAuth>}>
               <Route index element={<HomePage />} />
-              <Route path="mesas" element={<TablesPage scope="current" />} />
-              <Route path="mesas/finalizadas" element={<TablesPage scope="finished" />} />
-              <Route path="mesas/nueva" element={<RequirePermission anyOf={['tables.create']}><TableFormPage /></RequirePermission>} />
-              <Route path="mesas/:id" element={<TableDetailPage />} />
-              <Route path="mesas/:id/editar" element={<TableFormPage />} />
-              <Route path="mesas/:id/asistentes" element={<RequirePermission anyOf={['tables.attendees.view']}><AttendeesPage /></RequirePermission>} />
-              <Route path="mesas/:id/persona" element={<PersonToolPage />} />
-              <Route path="mesas/:id/firma" element={<SignatureToolPage />} />
-              <Route path="mesas/:id/venta" element={<SaleToolPage />} />
-              <Route path="mesas/:id/propaganda" element={<PropagandaToolPage />} />
+              {/* Mesas: solo militantes o con permiso, también entrando por URL (el servidor lo exige igualmente). */}
+              <Route element={<RequirePermission anyOf={['tables.view']} />}>
+                <Route path="mesas" element={<TablesPage scope="current" />} />
+                <Route path="mesas/finalizadas" element={<TablesPage scope="finished" />} />
+                <Route path="mesas/nueva" element={<RequirePermission anyOf={['tables.create']}><TableFormPage /></RequirePermission>} />
+                <Route path="mesas/:id" element={<TableDetailPage />} />
+                <Route path="mesas/:id/editar" element={<RequirePermission anyOf={['tables.edit', 'tables.manage']}><TableFormPage /></RequirePermission>} />
+                <Route path="mesas/:id/asistentes" element={<RequirePermission anyOf={['tables.attendees.view']}><AttendeesPage /></RequirePermission>} />
+                <Route path="mesas/:id/persona" element={<PersonToolPage />} />
+                <Route path="mesas/:id/firma" element={<SignatureToolPage />} />
+                <Route path="mesas/:id/venta" element={<SaleToolPage />} />
+                <Route path="mesas/:id/propaganda" element={<PropagandaToolPage />} />
+              </Route>
               <Route path="eventos" element={<EventsPage />} />
+              <Route path="eventos/nuevo" element={<RequirePermission anyOf={['events.create', 'events.edit']}><EventFormPage /></RequirePermission>} />
+              <Route path="eventos/:id" element={<EventDetailPage />} />
+              <Route path="eventos/:id/editar" element={<RequirePermission anyOf={['events.create', 'events.edit']}><EventFormPage /></RequirePermission>} />
               <Route path="biblioteca" element={<LibraryPage />} />
+              <Route path="biblioteca/nuevo" element={<RequirePermission anyOf={['documents.manage']}><DocumentFormPage /></RequirePermission>} />
+              <Route path="biblioteca/:id/editar" element={<RequirePermission anyOf={['documents.manage']}><DocumentFormPage /></RequirePermission>} />
               <Route path="menu" element={<MenuPage />} />
               <Route path="cuenta" element={<AccountPage />} />
               <Route path="contacto" element={<ContactPage />} />
@@ -100,6 +111,7 @@ export function App() {
               <Route path="admin/campanas/:id" element={<RequirePermission anyOf={['signatures.manage']}><CampaignEditPage /></RequirePermission>} />
               <Route path="admin/catalogo" element={<RequirePermission anyOf={['sales.manage']}><CatalogPage /></RequirePermission>} />
               <Route path="admin/catalogo/:id" element={<RequirePermission anyOf={['sales.manage']}><ProductEditPage /></RequirePermission>} />
+              <Route path="admin/datos" element={<RequirePermission anyOf={['data.explore']}><DataExplorerPage /></RequirePermission>} />
               <Route path="admin/ajustes" element={<RequirePermission anyOf={['settings.manage']}><SettingsPage /></RequirePermission>} />
               <Route path="seguridad" element={<RequirePermission anyOf={['security.view']}><SecurityLogPage /></RequirePermission>} />
               <Route path="*" element={<NotFoundPage />} />

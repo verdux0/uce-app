@@ -31,7 +31,8 @@ Las cuentas de demostración usan la contraseña `demo-uce-2026` (solo en local;
 
 - `admin@demo.local`: administración y seguridad.
 - `creador@demo.local`: creador de mesas.
-- `usuario@demo.local`: usuario registrado.
+- `militante@demo.local`: militante (ve Mesas, asiste y registra).
+- `usuario@demo.local`: usuario registrado (sin acceso a Mesas).
 
 Sin SMTP configurado, los enlaces de verificación y recuperación aparecen en la consola del servidor.
 

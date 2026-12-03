@@ -27,7 +27,11 @@ describe('Autenticación', () => {
 
     const me = await c.get('/auth/me');
     assert.equal(me.body.user.displayName, 'Ana');
-    assert.ok(me.body.user.permissions.includes('tables.view'), 'rol por defecto asignado');
+    const roles = await pool.query(
+      `SELECT r.key FROM user_roles ur JOIN roles r ON r.id = ur.role_id JOIN users u ON u.id = ur.user_id WHERE u.email = 'ana@test.local'`,
+    );
+    assert.deepEqual(roles.rows.map((r) => r.key), ['registered'], 'rol por defecto asignado');
+    assert.ok(!me.body.user.permissions.includes('tables.view'), 'registrarse no da acceso a Mesas (solo militantes)');
 
     await c.post('/auth/logout');
     assert.equal((await c.get('/auth/me')).body.user, null);

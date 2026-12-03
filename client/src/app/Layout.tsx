@@ -67,7 +67,7 @@ export function Layout() {
       </main>
 
       <nav className={s.bottomNav} aria-label="Menú principal">
-        {mobileNav.map((item) => (
+        {mobileNav.filter(visible).map((item) => (
           <NavEntry key={item.to} item={item} className={s.bottomLink} activeClass={s.bottomLinkActive} />
         ))}
       </nav>

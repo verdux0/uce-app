@@ -4,7 +4,17 @@ import { pool, withTransaction } from '../../db.ts';
 import { denied, requirePermission } from '../../http/auth.ts';
 import { badRequest, forbidden, notFound } from '../../http/errors.ts';
 import { logSecurity } from '../security/log.ts';
-import { attend, cancelAttendance, getTable, getTableRow, listTables, syncTableImage, toApi } from './service.ts';
+import {
+  attend,
+  cancelAttendance,
+  getTable,
+  getTableRow,
+  listFunctionTypes,
+  listTables,
+  saveFunctions,
+  syncTableImage,
+  toApi,
+} from './service.ts';
 import { parseMapsLink } from '../geo/parse.ts';
 
 export const tablesRouter = Router();
@@ -43,6 +53,14 @@ const tableBody = z
       .int('Las plazas deben ser un número entero.')
       .min(1, 'Tiene que haber al menos 1 plaza.')
       .max(1000, 'Máximo 1000 plazas.'),
+    /**
+     * Funciones activas (botones de la mesa). Si no llega al editar, se mantienen las que había.
+     * Firmas exige campaignId.
+     */
+    functions: z
+      .array(z.object({ key: z.string().max(40), campaignId: z.uuid().nullable().default(null) }))
+      .max(20)
+      .optional(),
   })
   .refine((b) => b.endsAt > b.startsAt, { path: ['endsAt'], message: 'Tiene que terminar después de empezar.' })
   .refine((b) => (b.lat === null) === (b.lng === null), {
@@ -66,21 +84,30 @@ tablesRouter.get('/', async (req, res) => {
   res.json({ tables: await listTables(req, scope) });
 });
 
+/** Funciones que se pueden activar en una mesa (formulario de crear/editar). */
+tablesRouter.get('/functions', async (_req, res) => {
+  res.json({ functions: await listFunctionTypes() });
+});
+
 tablesRouter.get('/:id', async (req, res) => {
   res.json({ table: await getTable(req, id.parse(req.params.id)) });
 });
 
 tablesRouter.post('/', requirePermission('tables.create'), async (req, res) => {
   const b = tableBody.parse(req.body);
-  const { rows } = await pool.query(
-    `INSERT INTO activity_tables (name, organizer_id, description, zone, address, lat, lng, starts_at, ends_at, max_attendees,
-                                  maps_url, place_wikidata)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING id`,
-    [b.name, req.user!.id, b.description, b.zone, b.address, b.lat, b.lng, b.startsAt, b.endsAt, b.maxAttendees,
-     b.mapsUrl, b.wikidata],
-  );
-  if (b.wikidata) await syncTableImage(rows[0].id, b.wikidata);
-  res.status(201).json({ table: await getTable(req, rows[0].id) });
+  const tableId = await withTransaction(async (db) => {
+    const { rows } = await db.query(
+      `INSERT INTO activity_tables (name, organizer_id, description, zone, address, lat, lng, starts_at, ends_at, max_attendees,
+                                    maps_url, place_wikidata)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING id`,
+      [b.name, req.user!.id, b.description, b.zone, b.address, b.lat, b.lng, b.startsAt, b.endsAt, b.maxAttendees,
+       b.mapsUrl, b.wikidata],
+    );
+    await saveFunctions(db, rows[0].id, b.functions ?? []);
+    return rows[0].id as string;
+  });
+  if (b.wikidata) await syncTableImage(tableId, b.wikidata);
+  res.status(201).json({ table: await getTable(req, tableId) });
 });
 
 tablesRouter.put('/:id', async (req, res) => {
@@ -104,6 +131,7 @@ tablesRouter.put('/:id', async (req, res) => {
       [tableId, b.name, b.description, b.zone, b.address, b.lat, b.lng, b.startsAt, b.endsAt, b.maxAttendees,
        b.mapsUrl, b.wikidata],
     );
+    if (b.functions) await saveFunctions(db, tableId, b.functions);
     placeChanged = row.place_wikidata !== b.wikidata;
     if (row.status === 'finished') {
       await logSecurity({ type: 'table_corrected', severity: 'warning', targetId: tableId }, req, db);

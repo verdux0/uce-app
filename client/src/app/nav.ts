@@ -13,7 +13,8 @@ export interface NavItem {
 /** Barra inferior (móvil): 5 iconos fijos. */
 export const mobileNav: NavItem[] = [
   { to: '/', label: 'Inicio', icon: House, end: true },
-  { to: '/mesas', label: 'Mesas', icon: Flag },
+  // Solo militantes o quien tenga el permiso (el servidor lo exige igualmente).
+  { to: '/mesas', label: 'Mesas', icon: Flag, anyOf: ['tables.view'] },
   { to: '/eventos', label: 'Eventos', icon: CalendarDays },
   { to: '/biblioteca', label: 'Biblioteca', icon: BookOpen },
   { to: '/menu', label: 'Menú', icon: Menu },

@@ -1,0 +1,54 @@
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+}
+.page > header > div {
+  margin-bottom: 0;
+}
+.group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+.doc {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.docTop {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+}
+.docTop svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+  color: var(--color-primary);
+}
+.docTop h3 {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.description {
+  white-space: pre-line;
+  color: var(--color-text-muted);
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.fileLabel input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+.fileLabel {
+  position: relative;
+  cursor: pointer;
+}
+.fileLabel:focus-within {
+  box-shadow: var(--focus-ring);
+}

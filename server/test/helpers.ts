@@ -23,7 +23,7 @@ export function useTestApp() {
       `TRUNCATE users, sessions, email_tokens, activity_tables, table_attendance, security_log, user_roles,
                 user_permissions, people, table_people, signature_campaigns, signature_records, signature_form_data,
                 products, sales, sale_items, propaganda_records, sensitive_access_log, table_images,
-                campaign_covers CASCADE`,
+                campaign_covers, activity_table_functions, events, documents, document_files CASCADE`,
     );
     // TRUNCATE users CASCADE también vacía feature_flags (updated_by → users): se restauran apagados.
     await pool.query(
@@ -89,7 +89,20 @@ export async function userWithRoles(roles: string[], name = 'Prueba') {
 const iso = (ms: number) => new Date(Date.now() + ms).toISOString();
 export const HOUR = 3_600_000;
 
+/** Funciones por defecto de las mesas de prueba (todas menos firmas, que exige campaña). */
+export const BASIC_FUNCTIONS = [{ key: 'contacts' }, { key: 'sales' }, { key: 'propaganda' }];
+export const withSignatures = (campaignId: string) => [...BASIC_FUNCTIONS, { key: 'signatures', campaignId }];
+
 export function tableInput(over: Record<string, unknown> = {}) {
-  return { name: 'Mesa de prueba', zone: 'Centro', address: 'Plaza', startsAt: iso(-HOUR), endsAt: iso(2 * HOUR), maxAttendees: 5, ...over };
+  return {
+    name: 'Mesa de prueba',
+    zone: 'Centro',
+    address: 'Plaza',
+    startsAt: iso(-HOUR),
+    endsAt: iso(2 * HOUR),
+    maxAttendees: 5,
+    functions: BASIC_FUNCTIONS,
+    ...over,
+  };
 }
 export { iso };

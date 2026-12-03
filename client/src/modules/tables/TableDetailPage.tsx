@@ -1,30 +1,36 @@
 import { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import {
+  ChartColumn,
   CircleCheck,
   ExternalLink,
   Clock,
   Flag,
   Hourglass,
+  Info,
+  LayoutGrid,
+  ListChecks,
   MapPin,
   Megaphone,
   Pencil,
   PenLine,
+  Settings2,
   ShoppingCart,
   Trash2,
   User,
   UserPlus,
   Users,
+  type LucideIcon,
 } from 'lucide-react';
 import { PlaceImage } from '../../components/PlaceImage';
 import { useToast } from '../../components/Toast';
-import { Alert, Button, ButtonLink, Card, ConfirmDialog, LoadError, Loading, PageHeader, ui } from '../../components/ui';
+import { Alert, Button, ButtonLink, Card, Collapsible, ConfirmDialog, LoadError, Loading, PageHeader, ui } from '../../components/ui';
 import { ApiError } from '../../lib/api';
 import { formatDateTime, formatDuration, formatRange } from '../../lib/dates';
 import { formatEuros } from '../../lib/money';
 import { toolsApi } from '../tools/api';
 import { useQuery } from '../../lib/useQuery';
-import { tablesApi, type Table, type TableStatus } from './api';
+import { tablesApi, type FunctionKey, type Table, type TableStatus } from './api';
 import { StatusBadge } from './TableBits';
 import s from './tables.module.css';
 
@@ -172,41 +178,56 @@ function AttendBox({
   );
 }
 
-/** Pantalla de trabajo: 4 herramientas grandes. Persona y Firma son las principales. */
+/** Botón de cada función de la mesa. Contactos y firmas son las principales (en rojo). */
+const TOOLS: Record<FunctionKey, { label: string; icon: LucideIcon; to: string; main: boolean }> = {
+  contacts: { label: 'Contacto', icon: UserPlus, to: 'persona', main: true },
+  signatures: { label: 'Firma', icon: PenLine, to: 'firma', main: true },
+  sales: { label: 'Venta', icon: ShoppingCart, to: 'venta', main: false },
+  propaganda: { label: 'Propaganda', icon: Megaphone, to: 'propaganda', main: false },
+};
+
+/**
+ * Pantalla de trabajo: solo los botones de las funciones activadas en la mesa.
+ * Cada tarjeta se puede plegar (y se recuerda): quien solo quiere los botones, cierra el resto.
+ */
 function WorkMode({ table }: { table: Table }) {
   const flags = useQuery(() => toolsApi.flags(), []);
   const signaturesOff = flags.data ? !flags.data.signatures_enabled : false;
-  const tools = [
-    { label: 'Persona', icon: UserPlus, main: true, to: 'persona', off: false },
-    { label: 'Firma', icon: PenLine, main: true, to: 'firma', off: signaturesOff },
-    { label: 'Venta', icon: ShoppingCart, main: false, to: 'venta', off: false },
-    { label: 'Propaganda', icon: Megaphone, main: false, to: 'propaganda', off: false },
-  ];
+  const tools = table.functions.filter((f) => f.key in TOOLS);
   return (
     <section className={ui.stack} aria-labelledby="work-title">
       <p className={s.workHeader} id="work-title">
         <CircleCheck size={22} aria-hidden /> Estás en esta mesa
       </p>
-      <div className={s.toolGrid}>
-        {tools.map(({ label, icon: Icon, main, to, off }) =>
-          off ? (
-            <span key={label} className={`${s.tool} ${s.toolOff}`} aria-disabled="true">
-              <Icon size={36} aria-hidden />
-              {label}
-              <span className={s.soon}>Desactivada</span>
-            </span>
-          ) : (
-            <Link key={label} to={`/mesas/${table.id}/${to}`} className={`${s.tool} ${main ? s.toolMain : s.toolSecondary}`}>
-              <Icon size={36} aria-hidden />
-              {label}
-            </Link>
-          ),
+      <Collapsible id="table.tools" title="Herramientas" icon={<LayoutGrid size={22} aria-hidden />}>
+        {tools.length ? (
+          <div className={s.toolGrid}>
+            {tools.map((f) => {
+              const { label, icon: Icon, to, main } = TOOLS[f.key];
+              const off = f.key === 'signatures' && signaturesOff;
+              const detail = f.campaign && <span className={s.toolDetail}>{f.campaign.name}</span>;
+              return off ? (
+                <span key={f.key} className={`${s.tool} ${s.toolOff}`} aria-disabled="true">
+                  <Icon size={36} aria-hidden />
+                  {label}
+                  <span className={s.soon}>Desactivada</span>
+                </span>
+              ) : (
+                <Link key={f.key} to={`/mesas/${table.id}/${to}`} className={`${s.tool} ${main ? s.toolMain : s.toolSecondary}`}>
+                  <Icon size={36} aria-hidden />
+                  {label}
+                  {detail}
+                </Link>
+              );
+            })}
+          </div>
+        ) : (
+          <p className={ui.muted}>Esta mesa no tiene funciones activadas. Quien la organiza puede activarlas en «Editar».</p>
         )}
-      </div>
-      <Card>
-        <h2 className={s.summaryTitle}>Resumen de la mesa</h2>
+      </Collapsible>
+      <Collapsible id="table.summary" title="Resumen de la mesa" icon={<ChartColumn size={22} aria-hidden />}>
         <Summary table={table} />
-      </Card>
+      </Collapsible>
     </section>
   );
 }
@@ -214,15 +235,17 @@ function WorkMode({ table }: { table: Table }) {
 /** Resumen siempre agregado: sin datos personales (prompt maestro §4.5). */
 export function Summary({ table }: { table: Table }) {
   const { summary: m } = table;
+  // Solo las cifras de las funciones activas (o que tengan datos de antes).
+  const has = (k: FunctionKey, n: number) => n > 0 || table.functions.some((f) => f.key === k);
   const stats = [
-    { value: table.attendeeCount, label: table.attendeeCount === 1 ? 'participante' : 'participantes' },
-    { value: m.people, label: m.people === 1 ? 'persona' : 'personas' },
-    { value: m.signatures, label: m.signatures === 1 ? 'firma' : 'firmas' },
-    { value: m.sales, label: `${m.sales === 1 ? 'venta' : 'ventas'} · ${m.units} ud.` },
-    { value: formatEuros(m.revenueCents), label: 'ingresos' },
-    { value: m.material, label: 'material repartido' },
-    { value: formatDuration(table.startsAt, table.endsAt), label: 'duración' },
-  ];
+    { value: table.attendeeCount, label: table.attendeeCount === 1 ? 'participante' : 'participantes', show: true },
+    { value: m.people, label: m.people === 1 ? 'contacto' : 'contactos', show: has('contacts', m.people) },
+    { value: m.signatures, label: m.signatures === 1 ? 'firma' : 'firmas', show: has('signatures', m.signatures) },
+    { value: m.sales, label: `${m.sales === 1 ? 'venta' : 'ventas'} · ${m.units} ud.`, show: has('sales', m.sales) },
+    { value: formatEuros(m.revenueCents), label: 'ingresos', show: has('sales', m.sales) },
+    { value: m.material, label: 'material repartido', show: has('propaganda', m.material) },
+    { value: formatDuration(table.startsAt, table.endsAt), label: 'duración', show: true },
+  ].filter((st) => st.show);
   return (
     <div className={s.summary}>
       {stats.map((st) => (
@@ -237,9 +260,17 @@ export function Summary({ table }: { table: Table }) {
 
 function TableFacts({ table }: { table: Table }) {
   return (
-    <Card className={s.facts}>
+    <Collapsible id="table.facts" title="Datos de la mesa" icon={<Info size={22} aria-hidden />}>
+      <div className={s.facts}>
       {(table.image || table.lat !== null) && (
-        <PlaceImage lat={table.lat} lng={table.lng} photo={table.image} alt={table.address || table.name} size="large" />
+        <PlaceImage
+          lat={table.lat}
+          lng={table.lng}
+          photo={table.image}
+          alt={table.address || table.name}
+          size="large"
+          href={table.mapsUrl}
+        />
       )}
       <span className={s.meta}>
         <Clock size={20} aria-hidden /> {formatRange(table.startsAt, table.endsAt)}
@@ -260,6 +291,14 @@ function TableFacts({ table }: { table: Table }) {
       <span className={s.meta}>
         <Users size={20} aria-hidden /> {table.attendeeCount}/{table.maxAttendees} plazas
       </span>
+      <span className={s.meta}>
+        <ListChecks size={20} aria-hidden />
+        <span>
+          {table.functions.length
+            ? table.functions.map((f) => (f.campaign ? `${f.name} (${f.campaign.name})` : f.name)).join(' · ')
+            : 'Sin funciones activadas'}
+        </span>
+      </span>
       {table.description && <p className={s.description}>{table.description}</p>}
       {table.mapsUrl && (
         <a className={s.mapsLink} href={table.mapsUrl} target="_blank" rel="noreferrer">
@@ -267,7 +306,8 @@ function TableFacts({ table }: { table: Table }) {
           <span className="visually-hidden">(se abre en otra pestaña)</span>
         </a>
       )}
-    </Card>
+      </div>
+    </Collapsible>
   );
 }
 
@@ -301,8 +341,8 @@ function ManageSection({ table, onChange }: { table: Table; onChange: (t: Table)
   };
 
   return (
-    <section className={ui.stack} aria-labelledby="manage-title">
-      <h2 id="manage-title">Gestión de la mesa</h2>
+    <Collapsible id="table.manage" title="Gestión de la mesa" icon={<Settings2 size={22} aria-hidden />}>
+      <div className={ui.stack}>
       <div className={s.adminActions}>
         {can.viewAttendees && (
           <ButtonLink to={`/mesas/${table.id}/asistentes`} variant="secondary" icon={<Users size={20} aria-hidden />}>
@@ -399,6 +439,7 @@ function ManageSection({ table, onChange }: { table: Table; onChange: (t: Table)
           </select>
         </label>
       </ConfirmDialog>
-    </section>
+      </div>
+    </Collapsible>
   );
 }

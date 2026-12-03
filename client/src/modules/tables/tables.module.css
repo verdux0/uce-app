@@ -241,3 +241,28 @@
   min-height: var(--tap-target);
   font-weight: 600;
 }
+
+/* Campaña bajo el botón «Firma» */
+.toolDetail {
+  font-size: var(--font-size-sm);
+  font-weight: 500;
+  text-align: center;
+  line-height: 1.3;
+}
+
+/* Funciones en el formulario de mesa */
+.functions {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+}
+.functions legend {
+  padding: 0 var(--space-2);
+}
+.functionCampaign {
+  margin-left: calc(22px + var(--space-3));
+}

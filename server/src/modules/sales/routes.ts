@@ -80,7 +80,7 @@ salesRouter.post('/tables/:tableId/sales', async (req, res) => {
     })
     .parse(req.body);
 
-  await assertCanRecord(req, tableId);
+  await assertCanRecord(req, tableId, 'sales');
 
   const ids = [...new Set(b.items.map((i) => i.productId))];
   if (ids.length !== b.items.length) throw badRequest('Hay un producto repetido.');
@@ -128,7 +128,7 @@ salesRouter.post('/tables/:tableId/propaganda', async (req, res) => {
       quantity: z.number({ error: 'Indica la cantidad.' }).int().min(1, 'Al menos 1.').max(100_000),
     })
     .parse(req.body);
-  await assertCanRecord(req, tableId);
+  await assertCanRecord(req, tableId, 'propaganda');
   const { rows } = await pool.query(
     `INSERT INTO propaganda_records (table_id, material_type, quantity, created_by) VALUES ($1, $2, $3, $4) RETURNING id`,
     [tableId, b.materialType, b.quantity, req.user!.id],

@@ -1,7 +1,7 @@
 import type { Request } from 'express';
 import { pool, withTransaction, type Db } from '../../db.ts';
 import { hasPermission } from '../../http/auth.ts';
-import { conflict, notFound } from '../../http/errors.ts';
+import { badRequest, conflict, notFound } from '../../http/errors.ts';
 import { fetchPlacePhoto } from '../geo/external.ts';
 import { googleMapsUrl } from '../geo/parse.ts';
 
@@ -22,6 +22,14 @@ const SELECT_TABLE = `
            WHERE sa.table_id = t.id) AS s_units,
          (SELECT coalesce(sum(sa.total_cents), 0)::int FROM sales sa WHERE sa.table_id = t.id) AS s_revenue,
          (SELECT coalesce(sum(pr.quantity), 0)::int FROM propaganda_records pr WHERE pr.table_id = t.id) AS s_material,
+         -- Funciones activas (botones de la mesa), con la campaña si la tienen.
+         (SELECT coalesce(json_agg(json_build_object('key', f.function_key, 'name', ft.name,
+                                                     'campaignId', f.campaign_id, 'campaignName', c.name)
+                                   ORDER BY ft.sort_order), '[]')
+            FROM activity_table_functions f
+            JOIN table_function_types ft ON ft.key = f.function_key AND ft.active
+            LEFT JOIN signature_campaigns c ON c.id = f.campaign_id
+           WHERE f.table_id = t.id) AS functions,
          ti.credit_url AS image_credit, ti.fetched_at AS image_at
     FROM activity_tables t
     JOIN users u ON u.id = t.organizer_id
@@ -55,6 +63,12 @@ export function toApi(row: any, req: Request) {
     statusForced: row.status_override !== null,
     attending: row.attending,
     createdAt: row.created_at,
+    /** Funciones activas: la mesa solo muestra estos botones. */
+    functions: (row.functions as any[]).map((f) => ({
+      key: f.key as string,
+      name: f.name as string,
+      campaign: f.campaignId ? { id: f.campaignId as string, name: f.campaignName as string } : null,
+    })),
     summary: {
       people: row.s_people,
       signatures: row.s_signatures,
@@ -170,5 +184,65 @@ export async function syncTableImage(tableId: string, wikidata: string | null) {
     );
   } catch (err) {
     console.warn(`No se pudo obtener la foto del lugar ${wikidata}:`, (err as Error).message);
+  }
+}
+
+export interface FunctionInput {
+  key: string;
+  campaignId: string | null;
+}
+
+/** Catálogo de funciones que se pueden activar en una mesa. */
+export async function listFunctionTypes(db: Db = pool) {
+  const { rows } = await db.query(
+    'SELECT key, name, description, requires_campaign FROM table_function_types WHERE active ORDER BY sort_order, key',
+  );
+  return rows.map((r) => ({ key: r.key, name: r.name, description: r.description, requiresCampaign: r.requires_campaign }));
+}
+
+/**
+ * Guarda las funciones activas de una mesa (sustituye las anteriores).
+ * Firmas (y cualquier función con requires_campaign) exige una campaña existente; además lo
+ * garantiza un trigger en la base de datos. No se puede asociar una campaña cerrada nueva.
+ */
+export async function saveFunctions(db: Db, tableId: string, input: FunctionInput[]) {
+  const keys = input.map((f) => f.key);
+  if (new Set(keys).size !== keys.length) throw badRequest('Hay una función repetida.');
+  const types = new Map((await listFunctionTypes(db)).map((t) => [t.key, t]));
+  const previous = new Map(
+    (await db.query('SELECT function_key, campaign_id FROM activity_table_functions WHERE table_id = $1', [tableId])).rows.map(
+      (r) => [r.function_key as string, r.campaign_id as string | null],
+    ),
+  );
+  const clean: FunctionInput[] = [];
+  for (const f of input) {
+    const type = types.get(f.key);
+    if (!type) throw badRequest('Revisa las funciones de la mesa.', { functions: `Función desconocida: ${f.key}.` });
+    if (!type.requiresCampaign) {
+      clean.push({ key: f.key, campaignId: null });
+      continue;
+    }
+    if (!f.campaignId) {
+      throw badRequest('Elige la campaña para la que se recogen firmas.', {
+        campaignId: 'Para recoger firmas hay que elegir una campaña.',
+      });
+    }
+    const c = await db.query('SELECT status FROM signature_campaigns WHERE id = $1', [f.campaignId]);
+    if (!c.rows[0]) throw badRequest('Esa campaña no existe.', { campaignId: 'Esa campaña no existe.' });
+    if (c.rows[0].status === 'closed' && previous.get(f.key) !== f.campaignId) {
+      throw badRequest('Esa campaña está cerrada.', { campaignId: 'Esa campaña está cerrada: elige otra.' });
+    }
+    clean.push(f);
+  }
+  await db.query('DELETE FROM activity_table_functions WHERE table_id = $1 AND NOT (function_key = ANY($2))', [
+    tableId,
+    clean.map((f) => f.key),
+  ]);
+  for (const f of clean) {
+    await db.query(
+      `INSERT INTO activity_table_functions (table_id, function_key, campaign_id) VALUES ($1, $2, $3)
+       ON CONFLICT (table_id, function_key) DO UPDATE SET campaign_id = EXCLUDED.campaign_id`,
+      [tableId, f.key, f.campaignId],
+    );
   }
 }

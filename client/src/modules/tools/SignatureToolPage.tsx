@@ -1,20 +1,27 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useParams } from 'react-router';
 import { PenLine, X } from 'lucide-react';
 import { Alert, Button, Card, Checkbox, EmptyState, LoadError, Loading, PageHeader, TextField, ui } from '../../components/ui';
 import { ApiError } from '../../lib/api';
 import { useQuery } from '../../lib/useQuery';
-import { toolsApi, type Campaign, type FormField } from './api';
+import { toolsApi, type FormField } from './api';
+import { tablesApi } from '../tables/api';
 import { PersonPicker, type Picked } from './PersonPicker';
 import { ChoiceGrid, useAfterSave } from './shared';
 import s from './tools.module.css';
 
-/** Herramienta «Firma»: campaña → persona (si procede) → método → campos de su formulario → guardar. */
+/**
+ * Herramienta «Firma»: la campaña es la de la mesa (se eligió al crearla) → persona (si la mesa
+ * recoge contactos) → método → campos del formulario de la campaña → guardar.
+ */
 export function SignatureToolPage() {
   const { id = '' } = useParams();
   const done = useAfterSave(id);
   const q = useQuery(() => toolsApi.currentCampaigns(), []);
-  const [campaign, setCampaign] = useState<Campaign | null>(null);
+  const table = useQuery(() => tablesApi.get(id), [id]);
+  const tableCampaign = table.data?.functions.find((f) => f.key === 'signatures')?.campaign ?? null;
+  const campaign = q.data?.find((c) => c.id === tableCampaign?.id) ?? null;
+  const canLinkPerson = table.data?.functions.some((f) => f.key === 'contacts') ?? false;
   const [person, setPerson] = useState<Picked | null>(null);
   const [pickingPerson, setPickingPerson] = useState(false);
   const [method, setMethod] = useState<'physical' | 'digital' | null>(null);
@@ -22,14 +29,17 @@ export function SignatureToolPage() {
   const [error, setError] = useState<ApiError | null>(null);
   const [busy, setBusy] = useState(false);
 
-  // Si solo hay una campaña activa, se elige sola (un paso menos).
-  useEffect(() => {
-    if (q.data?.length === 1) setCampaign(q.data[0]);
-  }, [q.data]);
-
   const back = { to: `/mesas/${id}`, label: 'Volver a la mesa' };
 
-  if (q.loading && !q.data) return <Loading />;
+  if ((q.loading && !q.data) || (table.loading && !table.data)) return <Loading />;
+  if (table.error) {
+    return (
+      <div className={s.page}>
+        <PageHeader title="Firma" back={back} />
+        <LoadError message={table.error.message} onRetry={table.reload} />
+      </div>
+    );
+  }
   if (q.error) {
     return (
       <div className={s.page}>
@@ -42,11 +52,14 @@ export function SignatureToolPage() {
       </div>
     );
   }
-  if (!q.data?.length) {
+  if (!tableCampaign || !campaign) {
     return (
       <div className={s.page}>
         <PageHeader title="Firma" back={back} />
-        <EmptyState icon={<PenLine size={40} aria-hidden />} title="No hay campañas de firmas en curso." />
+        <EmptyState
+          icon={<PenLine size={40} aria-hidden />}
+          title={tableCampaign ? `La campaña «${tableCampaign.name}» no está en curso.` : 'Esta mesa no recoge firmas.'}
+        />
       </div>
     );
   }
@@ -70,24 +83,11 @@ export function SignatureToolPage() {
     <div className={s.page}>
       <PageHeader title="Firma" back={back} />
 
-      {q.data.length > 1 && (
-        <Card className={s.section}>
-          <h2>
-            <span className={s.stepNumber}>{step++}</span>Campaña
-          </h2>
-          <ChoiceGrid
-            label="Campaña"
-            value={campaign?.id ?? null}
-            onChange={(cid) => {
-              setCampaign(q.data!.find((c) => c.id === cid) ?? null);
-              setData({});
-            }}
-            options={q.data.map((c) => ({ value: c.id, label: c.name }))}
-          />
-        </Card>
-      )}
-      {q.data.length === 1 && campaign && <p className={ui.muted}>Campaña: <strong>{campaign.name}</strong></p>}
+      <p className={ui.muted}>
+        Campaña: <strong>{campaign.name}</strong>
+      </p>
 
+      {canLinkPerson && (
       <Card className={s.section}>
         <h2>
           <span className={s.stepNumber}>{step++}</span>Persona <span className={ui.muted}>(opcional)</span>
@@ -107,6 +107,7 @@ export function SignatureToolPage() {
           </Button>
         )}
       </Card>
+      )}
 
       <Card className={s.section}>
         <h2>

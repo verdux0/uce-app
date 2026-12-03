@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type TextareaHTMLAttributes } from 'react';
 import { Link, NavLink } from 'react-router';
-import { ArrowLeft, CircleAlert, CircleCheck, Info, TriangleAlert } from 'lucide-react';
+import { ArrowLeft, ChevronDown, CircleAlert, CircleCheck, Info, TriangleAlert } from 'lucide-react';
+import { usePersistentState } from '../lib/usePersistentState';
 import s from './ui.module.css';
 
 const cx = (...c: (string | false | undefined)[]) => c.filter(Boolean).join(' ');
@@ -59,6 +60,62 @@ export function Card({ children, to, className }: { children: ReactNode; to?: st
     );
   }
   return <div className={cx(s.card, className)}>{children}</div>;
+}
+
+/* ---------- Tarjeta plegable ---------- */
+/**
+ * Tarjeta que se puede plegar y desplegar tocando su cabecera. Recuerda su estado en este
+ * dispositivo con la clave `id` (la misma para todas las mesas: es una preferencia de la persona).
+ * Es un <details> nativo: accesible con teclado y lector de pantalla sin código extra.
+ */
+export function Collapsible({
+  id,
+  title,
+  icon,
+  children,
+  defaultOpen = true,
+  className,
+}: {
+  id: string;
+  title: ReactNode;
+  icon?: ReactNode;
+  children: ReactNode;
+  defaultOpen?: boolean;
+  className?: string;
+}) {
+  const [open, setOpen] = usePersistentState(`uce.card.${id}`, defaultOpen);
+  return (
+    <details className={cx(s.card, s.collapsible, className)} open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
+      <summary className={s.collapsibleSummary}>
+        {icon}
+        <span className={s.collapsibleTitle}>{title}</span>
+        <span className={s.collapsibleHint}>{open ? 'Ocultar' : 'Mostrar'}</span>
+        <ChevronDown size={22} aria-hidden className={s.chevron} />
+      </summary>
+      <div className={s.collapsibleBody}>{children}</div>
+    </details>
+  );
+}
+
+/* ---------- Botón interruptor (filtros) ---------- */
+/** Activado: rojo con texto blanco. Desactivado: blanco con borde. El estado también va en aria-pressed. */
+export function ToggleChip({
+  pressed,
+  onChange,
+  icon,
+  children,
+}: {
+  pressed: boolean;
+  onChange: (pressed: boolean) => void;
+  icon?: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <button type="button" className={cx(s.chip, pressed && s.chipOn)} aria-pressed={pressed} onClick={() => onChange(!pressed)}>
+      {icon}
+      {children}
+    </button>
+  );
 }
 
 /* ---------- Campos ---------- */

@@ -63,7 +63,18 @@ El resumen de cada mesa se calcula con subconsultas agregadas en `tables/service
 | `signature_campaigns.starts_on` / `ends_on` | Fechas opcionales. «En curso» = activa y dentro de sus fechas. |
 | `campaign_covers` | Portada de la campaña (JPG, PNG o WebP). |
 
+## Fase 4 (migración `006_functions_events_library.sql`)
+
+| Tabla | Notas |
+|---|---|
+| `table_function_types` | Catálogo ampliable de funciones de mesa. `requires_campaign` marca las que necesitan campaña (firmas). |
+| `activity_table_functions` | Funciones activas de cada mesa, con `campaign_id` y `config`. Un trigger impide firmas sin campaña. |
+| `signature_campaigns.goal` | Objetivo de firmas (opcional). `document_template_id` ya apunta a `documents`. |
+| `event_categories` / `events` | Eventos con categoría, fechas (fin opcional), lugar y enlace de Google Maps. |
+| `documents` / `document_files` | Biblioteca: enlace y/o fichero (PDF, JPG, PNG o WebP). |
+
+Cada firma (`signature_records`), venta (`sales`) y contacto (`table_people`) guarda mesa, `created_by` y `created_at`.
+
 ## Previsto
 
 - **Afiliación:** tabla aparte, cifrada y con acceso restringido. Su interruptor ya existe.
-- **Eventos y biblioteca** (fase 4). `signature_campaigns.document_template_id` se enlazará con los modelos documentales.

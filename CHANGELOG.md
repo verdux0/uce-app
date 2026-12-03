@@ -1,5 +1,23 @@
 # Registro de cambios
 
+## [0.4.0] · 2026-12-03
+
+### Añadido
+
+- **Funciones de mesa:** al crear o editar una mesa se eligen sus funciones (recoger firmas, recoger contactos, vender periódicos, repartir propaganda). La mesa solo muestra esos botones. Firmas exige campaña.
+- **Tarjetas plegables** en la ficha de la mesa (herramientas, resumen, datos, gestión); se recuerda su estado.
+- **El mapa de la mesa abre Google Maps** (otra pestaña o la app del móvil).
+- **Campañas:** objetivo de firmas con barra de progreso y registro completo de firmas (mesa, quién y cuándo).
+- **Eventos:** sección con interruptores por categoría (Mesas, Firmas, Asambleas, Charlas…), formulario para crear y editar, y eventos de ejemplo.
+- **Biblioteca:** documentos con enlace o fichero (PDF/imagen), buscador, filtros y gestión; contenido de ejemplo.
+- **Panel de datos** (Administración → Consultar datos): firmas, contactos, ventas, mesas, campañas y eventos con buscador, filtros, paginación y CSV.
+- Rol **Militante** y cuenta de ejemplo `militante@demo.local`.
+
+### Cambiado
+
+- **Mesas solo para militantes o con permiso** (`tables.view`), en la API y en la app. Un registro nuevo ya no ve Mesas.
+- Inicio: sin «Ver mesas»; accesos para crear mesa o evento, próximos eventos y más espacio entre grupos.
+
 ## [0.3.0] · 2026-11-26
 
 ### Añadido

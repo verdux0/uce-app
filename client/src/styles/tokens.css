@@ -41,6 +41,7 @@
   --space-4: 1rem;
   --space-5: 1.5rem;
   --space-6: 2rem;
+  --space-7: 2.75rem; /* separación entre grupos de contenido (inicio, eventos) */
   --radius: 12px;
   --radius-sm: 8px;
   --tap-target: 48px;  /* alto mínimo de cualquier botón */

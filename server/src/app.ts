@@ -16,6 +16,9 @@ import { salesRouter } from './modules/sales/routes.ts';
 import { settingsRouter } from './modules/settings/routes.ts';
 import { geoRouter } from './modules/geo/routes.ts';
 import { signaturesRouter } from './modules/signatures/routes.ts';
+import { eventsRouter } from './modules/events/routes.ts';
+import { documentsRouter } from './modules/documents/routes.ts';
+import { exploreRouter } from './modules/explore/routes.ts';
 
 export function createApp() {
   const app = express();
@@ -59,8 +62,11 @@ export function createApp() {
   api.use('/security', requireAuth, securityRouter);
   api.use('/settings', requireAuth, settingsRouter);
   api.use('/geo', requireAuth, geoRouter);
+  api.use('/explore', requireAuth, exploreRouter);
   // Herramientas de mesa (fase 3): sus rutas incluyen /tables/:id/... y sus propios recursos.
   api.use(requireAuth, peopleRouter, signaturesRouter, salesRouter);
+  // Fase 4: eventos y biblioteca.
+  api.use(requireAuth, eventsRouter, documentsRouter);
   api.use((_req, _res, next) => next(notFound()));
   api.use(errorHandler);
 

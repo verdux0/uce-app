@@ -4,6 +4,23 @@ Cada decisión técnica, con fecha y motivo. Las más recientes van arriba. Si u
 
 ---
 
+## D-019 · Funciones de mesa, permisos de Mesas, eventos, biblioteca y panel de datos (3 dic 2026)
+
+- **Mesas solo para militantes o con permiso:**
+  - El rol por defecto («Usuario registrado») deja de tener `tables.view`. Lo tienen «Militante» (antes «Afiliado», misma clave `affiliate`), «Creador de mesas», «Administrador» y «Admin. de seguridad».
+  - **Ver mesas** = `tables.view`; **editar mesas** = `tables.edit` (las que organiza; `tables.manage`, cualquiera). Se mantienen `tables.create` y `tables.delete` como granularidad extra.
+  - Se exige en el servidor (lista, ficha, asistir, herramientas, deshacer) y en el cliente (navegación y rutas, también entrando por URL).
+- **Funciones de la mesa:** catálogo `table_function_types` (firmas, contactos, venta, propaganda) y `activity_table_functions` por mesa.
+  - Añadir una función = una fila en el catálogo + su herramienta en la app. `config` (jsonb) queda para ajustes futuros.
+  - «Recoger firmas» exige campaña: lo comprueban la API **y un trigger** en la base de datos. No se puede asociar una campaña cerrada nueva.
+  - Registrar exige que la mesa tenga la función activa (409 `function_disabled`). La firma usa siempre la campaña de la mesa.
+  - Las mesas que ya existían conservan contactos, venta y propaganda; firmas, con la campaña de su última firma.
+- **Campañas:** nuevo `goal` (objetivo). El registro de la campaña (`/admin/firmas?campana=…`) muestra todas sus firmas, de cualquier mesa, con quién y cuándo.
+- **Eventos:** tabla `events` con `event_categories` (asambleas, charlas, movilizaciones, formación, otros). Mesas y campañas aparecen en Eventos como categorías propias. Los interruptores guardan las categorías **ocultas** en `localStorage` (una categoría nueva sale activada).
+- **Biblioteca:** `documents` (enlace) y `document_files` (PDF o imagen ≤ 10 MB, en la base de datos como las portadas). El tipo se comprueba por los primeros bytes; los PDF se sirven como descarga.
+- **Panel de datos:** permiso nuevo `data.explore` (solo «Administrador»). Solo lectura, consultas parametrizadas, 25 filas por página y exportación CSV de hasta 5000 filas (separador «;», BOM, celdas con `=+-@` neutralizadas). Contactos exige además `people.view` y firmas `signatures.view`; consultarlos o exportarlos queda en `sensitive_access_log` y cada exportación en `security_log`. El contenido cifrado de las firmas no se muestra.
+- **Tarjetas plegables:** `<details>` nativo; el estado se guarda por tarjeta (no por mesa) en `localStorage`.
+
 ## D-018 · Campañas de firmas como eventos, con portada (26 nov 2026)
 
 - Las campañas tienen **fecha de inicio y de fin opcionales**.

@@ -1,3 +1,5 @@
+import type { ReactNode } from 'react';
+import { ExternalLink } from 'lucide-react';
 import { tileUrl, worldPixel } from '../lib/geo';
 import s from './PlaceImage.module.css';
 
@@ -14,12 +16,15 @@ export function PlaceImage({
   photo,
   alt,
   size = 'card',
+  href,
 }: {
   lat: number | null;
   lng: number | null;
   photo?: { url: string; creditUrl: string } | null;
   alt: string;
   size?: 'card' | 'large';
+  /** Si se indica, la imagen enlaza ahí (p. ej. Google Maps), en otra pestaña o en la app del móvil. */
+  href?: string | null;
 }) {
   const cls = `${s.frame} ${size === 'large' ? s.large : s.card}`;
   // En la tarjeta (que ya es un enlace) el crédito va como texto: no se pueden anidar enlaces.
@@ -33,10 +38,23 @@ export function PlaceImage({
       <span>{text}</span>
     );
 
+  // Solo la imagen es enlace (el crédito tiene su propio enlace: no se pueden anidar).
+  const linked = (node: ReactNode) =>
+    href ? (
+      <a href={href} target="_blank" rel="noreferrer" className={s.mapLink} aria-label={`Abrir ${alt} en Google Maps (se abre fuera de la app)`}>
+        {node}
+        <span className={s.mapBadge} aria-hidden>
+          <ExternalLink size={16} /> Abrir en Google Maps
+        </span>
+      </a>
+    ) : (
+      node
+    );
+
   if (photo) {
     return (
       <figure className={cls}>
-        <img src={photo.url} alt={alt} loading="lazy" className={s.photo} />
+        {linked(<img src={photo.url} alt={alt} loading="lazy" className={s.photo} />)}
         <figcaption className={s.credit}>{credit(photo.creditUrl, 'Foto: Wikimedia Commons')}</figcaption>
       </figure>
     );
@@ -54,6 +72,7 @@ export function PlaceImage({
 
   return (
     <figure className={cls}>
+      {linked(
       <svg
         className={s.map}
         viewBox={`${c.x - W / 2} ${c.y - H / 2} ${W} ${H}`}
@@ -68,7 +87,8 @@ export function PlaceImage({
           <path d="M0 0 C -6 -10 -14 -16 -14 -26 A 14 14 0 1 1 14 -26 C 14 -16 6 -10 0 0 Z" className={s.pin} />
           <circle cx="0" cy="-26" r="5" className={s.pinDot} />
         </g>
-      </svg>
+      </svg>,
+      )}
       <figcaption className={s.credit}>{credit('https://www.openstreetmap.org/copyright', '© OpenStreetMap')}</figcaption>
     </figure>
   );

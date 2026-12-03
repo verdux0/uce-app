@@ -6,23 +6,42 @@
  */
 import { ApiError } from '../api';
 import { googleMapsUrl, parseMapsLink } from '../../../../shared/maps-link.ts';
+import { LIBRARY_SEED } from '../../../../shared/library-seed.ts';
 
 type Id = string;
-const KEY = 'uce-demo-v2';
+const KEY = 'uce-demo-v3';
 const RESEED_HOURS = 12;
 const uid = () => crypto.randomUUID();
 const dayOffset = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
 const now = () => new Date().toISOString();
 const inHours = (h: number) => new Date(Date.now() + h * 3_600_000).toISOString();
 
+// ---------- Funciones de mesa (idénticas a la migración 006) ----------
+
+const FUNCTION_TYPES = [
+  { key: 'signatures', name: 'Recoger firmas', description: 'Firmas para una campaña (obligatorio elegirla)', requiresCampaign: true },
+  { key: 'contacts', name: 'Recoger contactos', description: 'Datos de contacto con consentimiento', requiresCampaign: false },
+  { key: 'sales', name: 'Vender periódicos', description: 'Periódicos y resto del catálogo', requiresCampaign: false },
+  { key: 'propaganda', name: 'Repartir propaganda', description: 'Material repartido (sin datos personales)', requiresCampaign: false },
+];
+const BASIC_FUNCTIONS = (): { key: string; campaignId: string | null }[] =>
+  ['contacts', 'sales', 'propaganda'].map((key) => ({ key, campaignId: null }));
+const EVENT_CATEGORIES = [
+  { key: 'assembly', name: 'Asambleas' },
+  { key: 'talk', name: 'Charlas' },
+  { key: 'mobilization', name: 'Movilizaciones' },
+  { key: 'training', name: 'Formación' },
+  { key: 'other', name: 'Otros' },
+];
+
 // ---------- Permisos y roles (idénticos a las migraciones del servidor) ----------
 
 const PERMISSIONS: Record<string, string> = {
   'users.view': 'Ver usuarios',
   'users.manage': 'Gestionar usuarios, roles y permisos',
-  'tables.view': 'Ver mesas',
+  'tables.view': 'Ver mesas: sección Mesas, asistir y registrar',
   'tables.create': 'Crear mesas',
-  'tables.edit': 'Editar y finalizar las mesas que organiza',
+  'tables.edit': 'Editar y finalizar las mesas que organiza (incluidas sus funciones)',
   'tables.delete': 'Borrar las mesas que organiza',
   'tables.manage': 'Gestionar cualquier mesa y forzar su estado',
   'tables.attendees.view': 'Ver la lista de asistentes de una mesa',
@@ -37,17 +56,21 @@ const PERMISSIONS: Record<string, string> = {
   'security.view': 'Ver registros y alertas de seguridad',
   'security.manage': 'Acciones de protección',
   'settings.manage': 'Activar o desactivar funciones de la app',
+  'data.explore': 'Consultar la base de datos (panel de datos)',
 };
 const ALL = Object.keys(PERMISSIONS);
 
 interface Role { id: Id; key: string; name: string; description: string; isDefault: boolean; permissionKeys: string[]; createdAt: string }
 interface User { id: Id; email: string; displayName: string; status: 'pending' | 'active' | 'disabled'; createdAt: string; roleIds: Id[]; permissionKeys: string[] }
-interface Table { id: Id; name: string; organizerId: Id; description: string; zone: string; address: string; lat: number | null; lng: number | null; mapsUrl: string | null; wikidata: string | null; image: { url: string; creditUrl: string } | null; startsAt: string; endsAt: string; maxAttendees: number; statusOverride: string | null; createdAt: string }
+interface TableFn { key: string; campaignId: Id | null }
+interface Table { id: Id; functions: TableFn[]; name: string; organizerId: Id; description: string; zone: string; address: string; lat: number | null; lng: number | null; mapsUrl: string | null; wikidata: string | null; image: { url: string; creditUrl: string } | null; startsAt: string; endsAt: string; maxAttendees: number; statusOverride: string | null; createdAt: string }
 interface Attendance { tableId: Id; userId: Id; attendedAt: string; cancelledAt: string | null }
 interface Person { id: Id; name: string; phone: string | null; email: string | null; location: string | null; consentPurpose: string; consentAt: string; createdBy: Id; createdAt: string }
 interface TablePerson { id: Id; tableId: Id; personId: Id; createdBy: Id; createdAt: string }
 interface FormField { key: string; label: string; type: 'text' | 'number' | 'date' | 'checkbox'; required: boolean }
-interface Campaign { id: Id; name: string; description: string; status: 'active' | 'closed'; startsOn: string | null; endsOn: string | null; cover: string | null; formSchema: FormField[]; createdAt: string }
+interface Campaign { id: Id; name: string; description: string; status: 'active' | 'closed'; startsOn: string | null; endsOn: string | null; goal: number | null; cover: string | null; formSchema: FormField[]; createdBy?: Id; createdAt: string }
+interface DemoEvent { id: Id; title: string; category: string; description: string; startsAt: string; endsAt: string | null; place: string; mapsUrl: string | null; createdBy: Id | null; createdAt: string }
+interface Doc { id: Id; title: string; description: string; category: string; url: string | null; file: { name: string; contentType: string; size: number; dataUrl: string } | null; updatedAt: string }
 interface Signature { id: Id; campaignId: Id; tableId: Id | null; personId: Id | null; method: 'physical' | 'digital'; date: string; reviewStatus: 'pending' | 'valid' | 'rejected'; data: Record<string, unknown>; createdBy: Id; createdAt: string }
 interface Product { id: Id; name: string; category: string; subcategory: string; description: string; priceCents: number; active: boolean }
 interface Sale { id: Id; tableId: Id; totalCents: number; items: { productId: Id; quantity: number; unitPriceCents: number }[]; createdBy: Id; createdAt: string }
@@ -70,11 +93,14 @@ interface State {
   propaganda: Propaganda[];
   flags: { signatures_enabled: boolean; affiliation_enabled: boolean };
   log: LogEntry[];
+  events: DemoEvent[];
+  documents: Doc[];
 }
 
 /** Cuentas de la demo (sin contraseña: se entra eligiendo una). */
 export const DEMO_ACCOUNTS = [
-  { email: 'usuario@demo.local', label: 'Usuario registrado', hint: 'Ver mesas, asistir y registrar' },
+  { email: 'usuario@demo.local', label: 'Usuario registrado', hint: 'Eventos y biblioteca (sin acceso a Mesas)' },
+  { email: 'militante@demo.local', label: 'Militante', hint: 'Ver mesas, asistir y registrar' },
   { email: 'creador@demo.local', label: 'Creador de mesas', hint: 'Además, crear y gestionar sus mesas' },
   { email: 'admin@demo.local', label: 'Administración', hint: 'Todo: usuarios, catálogo, campañas, seguridad' },
 ];
@@ -84,8 +110,8 @@ function seed(): State {
     id: uid(), key, name, description, isDefault, permissionKeys: perms, createdAt: now(),
   });
   const roles = [
-    role('registered', 'Usuario registrado', 'Ver información, eventos y mesas; asistir a mesas', ['tables.view'], true),
-    role('affiliate', 'Afiliado', 'Funciones de afiliado (por definir). Lo asigna un administrador', ['tables.view']),
+    role('registered', 'Usuario registrado', 'Ver información, eventos y biblioteca; gestionar su cuenta', [], true),
+    role('affiliate', 'Militante', 'Ver mesas, asistir y registrar actividad. Lo asigna un administrador', ['tables.view']),
     role('table_creator', 'Creador de mesas', 'Crear y gestionar sus mesas', ['tables.view', 'tables.create', 'tables.edit', 'tables.delete', 'tables.attendees.view']),
     role('admin', 'Administrador', 'Usuarios, roles, contenidos, mesas y eventos', ALL.filter((k) => !k.startsWith('security.'))),
     role('security_admin', 'Admin. de seguridad', 'Registros, alertas, incidentes y acciones de protección', ['security.view', 'security.manage', 'users.view', 'tables.view']),
@@ -99,10 +125,11 @@ function seed(): State {
     user('creador@demo.local', 'Creadora Demo', ['registered', 'table_creator']),
     user('admin@demo.local', 'Admin Demo', ['registered', 'admin', 'security_admin']),
     user('marta@demo.local', 'Marta Ejemplo', ['registered', 'affiliate']),
+    user('militante@demo.local', 'Militante Demo', ['registered', 'affiliate']),
   ];
   const creator = users[1].id;
   const table = (name: string, zone: string, address: string, start: number, end: number, max: number, lat: number | null = null, lng: number | null = null): Table => ({
-    id: uid(), name, organizerId: creator, description: 'Mesa de demostración con datos ficticios.', zone, address,
+    id: uid(), functions: BASIC_FUNCTIONS(), name, organizerId: creator, description: 'Mesa de demostración con datos ficticios.', zone, address,
     lat, lng, mapsUrl: null, wikidata: null, image: null,
     startsAt: inHours(start), endsAt: inHours(end), maxAttendees: max, statusOverride: null, createdAt: now(),
   });
@@ -130,7 +157,49 @@ function seed(): State {
   ];
   const propaganda: Propaganda[] = [{ id: uid(), tableId: past.id, materialType: 'flyers', quantity: 60, createdBy: creator, createdAt: past.startsAt }];
 
+  const campaigns: Campaign[] = [
+    {
+      id: uid(), name: 'Campaña de ejemplo', description: 'Campaña ficticia para probar la herramienta de firmas.', status: 'active', createdAt: now(),
+      startsOn: dayOffset(-3), endsOn: dayOffset(14), goal: 500, cover: null,
+      formSchema: [
+        { key: 'nombre', label: 'Nombre y apellidos', type: 'text', required: true },
+        { key: 'municipio', label: 'Municipio', type: 'text', required: false },
+        { key: 'acepta', label: 'Apoya la iniciativa', type: 'checkbox', required: true },
+      ],
+    },
+    {
+      id: uid(), name: 'Iniciativa ficticia de primavera', description: 'Campaña de ejemplo que empieza más adelante.', status: 'active',
+      createdAt: now(), startsOn: dayOffset(10), endsOn: dayOffset(60), goal: null, cover: null,
+      formSchema: [{ key: 'nombre', label: 'Nombre y apellidos', type: 'text', required: true }],
+    },
+  ];
+  // La mesa activa recoge también firmas para la campaña en curso.
+  tables[0].functions.push({ key: 'signatures', campaignId: campaigns[0].id });
+
+  const admin = users[2].id;
+  const at = (days: number, hour: number, minutes = 0) => {
+    const d = new Date();
+    d.setHours(0, 0, 0, 0);
+    return new Date(d.getTime() + days * 86_400_000 + (hour * 60 + minutes) * 60_000).toISOString();
+  };
+  const event = (title: string, category: string, startsAt: string, endsAt: string | null, place: string, description: string): DemoEvent => ({
+    id: uid(), title, category, startsAt, endsAt, place, description, mapsUrl: null, createdBy: admin, createdAt: now(),
+  });
+  const events = [
+    event('Asamblea abierta de la agrupación', 'assembly', at(2, 19), at(2, 21), 'Local de la agrupación', 'Balance del trimestre y plan de mesas del mes. Abierta a simpatizantes.'),
+    event('Charla: la vivienda, un derecho', 'talk', at(5, 18, 30), at(5, 20), 'Centro cívico del barrio', 'Charla-coloquio sobre el precio del alquiler y la organización vecinal.'),
+    event('Formación: cómo organizar una mesa informativa', 'training', at(8, 18), at(8, 19, 30), 'En línea', 'Materiales, permisos municipales, recogida de firmas y contactos con consentimiento.'),
+    event('Concentración por los servicios públicos', 'mobilization', at(12, 12), at(12, 14), 'Plaza del Ayuntamiento', 'Convocatoria unitaria. Trae la pancarta de la agrupación.'),
+    event('Asamblea de juventud', 'assembly', at(15, 18), at(15, 20), 'Local de la agrupación', 'Campañas en institutos y universidad.'),
+    event('Presentación del nuevo número del periódico', 'talk', at(20, 19), null, 'Librería del centro', 'Presentación con la redacción y venta de ejemplares.'),
+  ];
+  const documents: Doc[] = LIBRARY_SEED.map(([title, category, url, description]) => ({
+    id: uid(), title, category, url, description, file: null, updatedAt: now(),
+  }));
+
   return {
+    events,
+    documents,
     seededAt: now(),
     currentUserId: null,
     roles,
@@ -139,22 +208,7 @@ function seed(): State {
     attendance,
     people: [],
     tablePeople: [],
-    campaigns: [
-      {
-        id: uid(), name: 'Campaña de ejemplo', description: 'Campaña ficticia para probar la herramienta de firmas.', status: 'active', createdAt: now(),
-        startsOn: dayOffset(-3), endsOn: dayOffset(14), cover: null,
-        formSchema: [
-          { key: 'nombre', label: 'Nombre y apellidos', type: 'text', required: true },
-          { key: 'municipio', label: 'Municipio', type: 'text', required: false },
-          { key: 'acepta', label: 'Apoya la iniciativa', type: 'checkbox', required: true },
-        ],
-      },
-      {
-        id: uid(), name: 'Iniciativa ficticia de primavera', description: 'Campaña de ejemplo que empieza más adelante.', status: 'active',
-        createdAt: now(), startsOn: dayOffset(10), endsOn: dayOffset(60), cover: null,
-        formSchema: [{ key: 'nombre', label: 'Nombre y apellidos', type: 'text', required: true }],
-      },
-    ],
+    campaigns,
     signatures: [],
     products,
     sales,
@@ -238,6 +292,11 @@ function tableApi(t: Table) {
     organizer: { id: t.organizerId, displayName: db.users.find((x) => x.id === t.organizerId)?.displayName ?? '—' },
     startsAt: t.startsAt, endsAt: t.endsAt, maxAttendees: t.maxAttendees, attendeeCount: activeAttendees(t.id).length,
     status: st, statusForced: t.statusOverride !== null, attending: activeAttendees(t.id).some((a) => a.userId === u.id), createdAt: t.createdAt,
+    functions: FUNCTION_TYPES.filter((ft) => t.functions.some((f) => f.key === ft.key)).map((ft) => {
+      const cid = t.functions.find((f) => f.key === ft.key)!.campaignId;
+      const c = cid ? db.campaigns.find((x) => x.id === cid) : undefined;
+      return { key: ft.key, name: ft.name, campaign: c ? { id: c.id, name: c.name } : null };
+    }),
     summary: {
       people: db.tablePeople.filter((x) => x.tableId === t.id).length,
       signatures: db.signatures.filter((x) => x.tableId === t.id).length,
@@ -256,6 +315,29 @@ function tableApi(t: Table) {
   };
 }
 const getTable = (id: Id) => db.tables.find((t) => t.id === id) ?? (() => { throw notFound('Esta mesa no existe o se ha borrado.'); })();
+/** Sin «ver mesas» no se accede a nada de las mesas. */
+const tablesAccess = () => need('tables.view', 'tables.manage');
+
+function validateFunctions(input: unknown, previous: TableFn[] = []): TableFn[] {
+  const list = (Array.isArray(input) ? input : []) as { key: string; campaignId?: string | null }[];
+  const out: TableFn[] = [];
+  for (const f of list) {
+    const type = FUNCTION_TYPES.find((t) => t.key === f.key);
+    if (!type) throw bad('Revisa las funciones de la mesa.', { functions: `Función desconocida: ${f.key}.` });
+    if (!type.requiresCampaign) {
+      out.push({ key: f.key, campaignId: null });
+      continue;
+    }
+    if (!f.campaignId) throw bad('Elige la campaña para la que se recogen firmas.', { campaignId: 'Para recoger firmas hay que elegir una campaña.' });
+    const c = db.campaigns.find((x) => x.id === f.campaignId);
+    if (!c) throw bad('Esa campaña no existe.', { campaignId: 'Esa campaña no existe.' });
+    if (c.status === 'closed' && !previous.some((p) => p.key === f.key && p.campaignId === c.id)) {
+      throw bad('Esa campaña está cerrada.', { campaignId: 'Esa campaña está cerrada: elige otra.' });
+    }
+    out.push({ key: f.key, campaignId: c.id });
+  }
+  return out;
+}
 
 function validateTable(b: any) {
   const fields: Record<string, string> = {};
@@ -279,13 +361,18 @@ function validateTable(b: any) {
   };
 }
 
-function assertCanRecord(tableId: Id) {
+function assertCanRecord(tableId: Id, fn: string | string[]) {
+  tablesAccess();
   const t = getTable(tableId);
   const attending = activeAttendees(tableId).some((a) => a.userId === me().id);
   if (!attending && !can('tables.manage')) throw forbidden('Para registrar en esta mesa tienes que asistir a ella.');
+  const fns = Array.isArray(fn) ? fn : [fn];
+  if (!t.functions.some((f) => fns.includes(f.key))) throw err(409, 'function_disabled', 'Esta mesa no tiene activada esa función.');
   if (status(t) !== 'active') throw err(409, 'table_not_active', 'Solo se puede registrar actividad mientras la mesa está activa.');
+  return { campaignId: t.functions.find((f) => f.key === 'signatures')?.campaignId ?? null };
 }
 function assertCanUndo(row: { createdBy: Id; tableId: Id | null }) {
+  tablesAccess();
   if (row.createdBy !== me().id && !can('tables.manage')) throw forbidden('Solo quien hizo el registro puede deshacerlo.');
   const t = row.tableId ? db.tables.find((x) => x.id === row.tableId) : undefined;
   if ((!t || status(t) !== 'active') && !can('tables.manage')) throw err(409, 'table_not_active', 'La mesa ya ha terminado: pide a un administrador que lo corrija.');
@@ -380,11 +467,19 @@ route('GET', '/tables', (_p, _b, q) => {
   list.sort((a, b) => (finished ? -1 : 1) * a.startsAt.localeCompare(b.startsAt));
   return { tables: list.map(tableApi) };
 });
-route('GET', '/tables/:id', (p) => ({ table: tableApi(getTable(p.id)) }));
+route('GET', '/tables/functions', () => {
+  tablesAccess();
+  return { functions: FUNCTION_TYPES };
+});
+route('GET', '/tables/:id', (p) => {
+  tablesAccess();
+  return { table: tableApi(getTable(p.id)) };
+});
 route('POST', '/tables', async (_p, b) => {
   need('tables.create');
   const v = validateTable(b);
-  const t: Table = { id: uid(), organizerId: me().id, statusOverride: null, createdAt: now(), image: await placePhoto(v.wikidata), ...v };
+  const functions = validateFunctions(b.functions);
+  const t: Table = { id: uid(), functions, organizerId: me().id, statusOverride: null, createdAt: now(), image: await placePhoto(v.wikidata), ...v };
   db.tables.push(t);
   return { table: tableApi(t) };
 });
@@ -394,6 +489,7 @@ route('PUT', '/tables/:id', async (p, b) => {
   const v = validateTable(b);
   const count = activeAttendees(t.id).length;
   if (v.maxAttendees < count) throw bad('Hay más asistentes que plazas.', { maxAttendees: `Ya hay ${count} asistentes: no puedes poner menos plazas.` });
+  if (b.functions !== undefined) t.functions = validateFunctions(b.functions, t.functions);
   if (v.wikidata !== t.wikidata) t.image = await placePhoto(v.wikidata);
   Object.assign(t, v);
   return { table: tableApi(t) };
@@ -424,6 +520,7 @@ route('PUT', '/tables/:id/status', (p, b) => {
   return { table: tableApi(t) };
 });
 route('POST', '/tables/:id/attend', (p) => {
+  tablesAccess();
   const t = getTable(p.id);
   if (status(t) === 'finished') throw err(409, 'table_finished', 'Esta mesa ya ha terminado.');
   const u = me();
@@ -437,6 +534,7 @@ route('POST', '/tables/:id/attend', (p) => {
   return { table: tableApi(t) };
 });
 route('DELETE', '/tables/:id/attend', (p) => {
+  tablesAccess();
   const t = getTable(p.id);
   if (status(t) === 'finished') throw err(409, 'table_finished', 'La mesa ya ha terminado: no se puede cancelar la asistencia.');
   const a = activeAttendees(t.id).find((x) => x.userId === me().id);
@@ -455,7 +553,7 @@ route('GET', '/tables/:id/attendees', (p) => {
 route('GET', '/people/search', (_p, _b, q) => {
   const term = (q.get('q') ?? '').trim();
   if (term.length < 2) throw bad('Revisa los campos marcados.', { q: 'Escribe al menos 2 letras.' });
-  if (!can('people.view')) assertCanRecord(q.get('tableId') ?? '');
+  if (!can('people.view')) assertCanRecord(q.get('tableId') ?? '', ['contacts', 'signatures']);
   const d = digits(term);
   const lower = term.toLowerCase();
   return {
@@ -466,7 +564,7 @@ route('GET', '/people/search', (_p, _b, q) => {
   };
 });
 route('POST', '/tables/:tableId/people', (p, b) => {
-  assertCanRecord(p.tableId);
+  assertCanRecord(p.tableId, 'contacts');
   let person: Person;
   if (b.personId) {
     person = db.people.find((x) => x.id === b.personId) ?? (() => { throw notFound('Esta persona ya no existe.'); })();
@@ -542,7 +640,7 @@ const today = () => dayOffset(0);
 const isCurrent = (c: Campaign) => c.status === 'active' && (!c.startsOn || c.startsOn <= today()) && (!c.endsOn || c.endsOn >= today());
 const campaignApi = (c: Campaign) => ({
   id: c.id, name: c.name, description: c.description, status: c.status, formSchema: c.formSchema, createdAt: c.createdAt,
-  startsOn: c.startsOn, endsOn: c.endsOn, current: isCurrent(c), coverUrl: c.cover,
+  startsOn: c.startsOn, endsOn: c.endsOn, current: isCurrent(c), coverUrl: c.cover, goal: c.goal ?? null,
   signatureCount: db.signatures.filter((s) => s.campaignId === c.id).length,
 });
 route('GET', '/campaigns', (_p, _b, q) => {
@@ -574,12 +672,14 @@ function campaignInput(b: any) {
   const startsOn = b.startsOn || null;
   const endsOn = b.endsOn || null;
   if (startsOn && endsOn && endsOn < startsOn) fields.endsOn = 'Tiene que terminar después de empezar.';
+  const goal = b.goal === null || b.goal === undefined || b.goal === '' ? null : Number(b.goal);
+  if (goal !== null && (!Number.isInteger(goal) || goal < 1)) fields.goal = 'Tiene que ser un número entero mayor que 0.';
   if (Object.keys(fields).length) throw bad('Revisa los campos marcados.', fields);
-  return { name: b.name.trim(), description: String(b.description ?? ''), status: b.status === 'closed' ? 'closed' : 'active', startsOn, endsOn, formSchema: (b.formSchema ?? []) as FormField[] } as const;
+  return { name: b.name.trim(), description: String(b.description ?? ''), status: b.status === 'closed' ? 'closed' : 'active', startsOn, endsOn, goal, formSchema: (b.formSchema ?? []) as FormField[] } as const;
 }
 route('POST', '/campaigns', (_p, b) => {
   need('signatures.manage');
-  const c: Campaign = { id: uid(), createdAt: now(), cover: null, ...campaignInput(b) };
+  const c: Campaign = { id: uid(), createdAt: now(), createdBy: me().id, cover: null, ...campaignInput(b) };
   db.campaigns.push(c);
   return { campaign: campaignApi(c) };
 });
@@ -591,8 +691,10 @@ route('PUT', '/campaigns/:id', (p, b) => {
 });
 route('POST', '/tables/:tableId/signatures', (p, b) => {
   signaturesOn();
-  assertCanRecord(p.tableId);
-  const c = db.campaigns.find((x) => x.id === b.campaignId) ?? (() => { throw notFound('Esta campaña no existe.'); })();
+  const { campaignId } = assertCanRecord(p.tableId, 'signatures');
+  if (!campaignId) throw bad('Esta mesa no tiene campaña de firmas.');
+  if (b.campaignId && b.campaignId !== campaignId) throw bad('En esta mesa solo se recogen firmas para su campaña.');
+  const c = db.campaigns.find((x) => x.id === campaignId) ?? (() => { throw notFound('Esta campaña no existe.'); })();
   if (!isCurrent(c)) throw bad('Esta campaña no está en curso (cerrada o fuera de sus fechas).');
   const fields: Record<string, string> = {};
   const data: Record<string, unknown> = {};
@@ -623,9 +725,13 @@ route('GET', '/signatures', (_p, _b, q) => {
   need('signatures.view');
   signaturesOn();
   const cid = q.get('campaignId');
+  const list = db.signatures.filter((s) => !cid || s.campaignId === cid).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   return {
-    signatures: db.signatures.filter((s) => !cid || s.campaignId === cid).map((s) => ({
-      id: s.id, campaignName: db.campaigns.find((c) => c.id === s.campaignId)?.name ?? '—', tableName: db.tables.find((t) => t.id === s.tableId)?.name ?? null,
+    total: list.length,
+    signatures: list.map((s) => ({
+      id: s.id, campaignName: db.campaigns.find((c) => c.id === s.campaignId)?.name ?? '—',
+      tableId: s.tableId, tableName: db.tables.find((t) => t.id === s.tableId)?.name ?? null,
+      createdByName: db.users.find((u) => u.id === s.createdBy)?.displayName ?? null,
       date: s.date, method: s.method, reviewStatus: s.reviewStatus, hasPerson: !!s.personId, createdAt: s.createdAt,
     })),
   };
@@ -674,7 +780,7 @@ route('PUT', '/products/:id', (p, b) => {
   return { product: pr };
 });
 route('POST', '/tables/:tableId/sales', (p, b) => {
-  assertCanRecord(p.tableId);
+  assertCanRecord(p.tableId, 'sales');
   const items = (b.items ?? []) as { productId: Id; quantity: number }[];
   if (!items.length) throw bad('Añade al menos un producto.');
   const lines = items.map((i) => {
@@ -695,7 +801,7 @@ route('DELETE', '/sales/:id', (p) => {
 });
 route('POST', '/tables/:tableId/propaganda', (p, b) => {
   if (!b.materialType) throw bad('Revisa los campos marcados.', { materialType: 'Elige el material.' });
-  assertCanRecord(p.tableId);
+  assertCanRecord(p.tableId, 'propaganda');
   const r: Propaganda = { id: uid(), tableId: p.tableId, materialType: b.materialType, quantity: Number(b.quantity), createdBy: me().id, createdAt: now() };
   db.propaganda.push(r);
   return { id: r.id };
@@ -843,6 +949,272 @@ route('GET', '/security/log', (_p, _b, q) => {
       .filter((e) => (!sev || e.severity === sev) && e.id < before)
       .slice(0, 100)
       .map((e) => ({ ...e, ip: null, actor: e.actorId ? { id: e.actorId, displayName: db.users.find((u) => u.id === e.actorId)?.displayName ?? '—' } : null })),
+  };
+});
+
+// Eventos
+const eventApi = (e: DemoEvent) => {
+  const mine = e.createdBy === db.currentUserId;
+  const change = can('events.edit') || (can('events.create') && mine);
+  return {
+    id: e.id, title: e.title, category: e.category, categoryName: EVENT_CATEGORIES.find((c) => c.key === e.category)?.name ?? '—',
+    description: e.description, startsAt: e.startsAt, endsAt: e.endsAt, place: e.place, mapsUrl: e.mapsUrl,
+    createdBy: db.users.find((u) => u.id === e.createdBy)?.displayName ?? null, can: { edit: change, delete: change },
+  };
+};
+const eventEnd = (e: DemoEvent) => Date.parse(e.endsAt ?? e.startsAt) + (e.endsAt ? 0 : 3 * 3_600_000);
+const getEvent = (id: Id) => db.events.find((x) => x.id === id) ?? (() => { throw notFound('Este evento no existe o se ha borrado.'); })();
+function eventInput(b: any) {
+  const fields: Record<string, string> = {};
+  const title = String(b.title ?? '').trim();
+  if (!title) fields.title = 'Escribe el título.';
+  if (!EVENT_CATEGORIES.some((c) => c.key === b.category)) fields.category = 'Elige una categoría.';
+  const start = Date.parse(b.startsAt);
+  if (!b.startsAt || Number.isNaN(start)) fields.startsAt = 'Indica cuándo empieza.';
+  const end = b.endsAt ? Date.parse(b.endsAt) : null;
+  if (end !== null && (Number.isNaN(end) || end <= start)) fields.endsAt = 'Tiene que terminar después de empezar.';
+  const mapsUrl = String(b.mapsUrl ?? '').trim() || null;
+  if (mapsUrl && parseMapsLink(mapsUrl).kind === 'invalid') fields.mapsUrl = 'No es un enlace de Google Maps.';
+  if (Object.keys(fields).length) throw bad('Revisa los campos marcados.', fields);
+  return {
+    title, category: String(b.category), description: String(b.description ?? '').trim(), place: String(b.place ?? '').trim(), mapsUrl,
+    startsAt: new Date(start).toISOString(), endsAt: end === null ? null : new Date(end).toISOString(),
+  };
+}
+route('GET', '/events/categories', () => ({ categories: EVENT_CATEGORIES }));
+route('GET', '/events', (_p, _b, q) => {
+  me();
+  const past = q.get('scope') === 'past';
+  const cat = q.get('category');
+  const list = db.events
+    .filter((e) => (eventEnd(e) < Date.now()) === past && (!cat || e.category === cat))
+    .sort((a, b) => (past ? -1 : 1) * a.startsAt.localeCompare(b.startsAt));
+  return { events: list.map(eventApi) };
+});
+route('GET', '/events/:id', (p) => ({ event: eventApi(getEvent(p.id)) }));
+route('POST', '/events', (_p, b) => {
+  need('events.create', 'events.edit');
+  const e: DemoEvent = { id: uid(), createdBy: me().id, createdAt: now(), ...eventInput(b) };
+  db.events.push(e);
+  log('event_created', 'info', e.id);
+  return { event: eventApi(e) };
+});
+route('PUT', '/events/:id', (p, b) => {
+  const e = getEvent(p.id);
+  if (!eventApi(e).can.edit) throw forbidden();
+  Object.assign(e, eventInput(b));
+  return { event: eventApi(e) };
+});
+route('DELETE', '/events/:id', (p) => {
+  const e = getEvent(p.id);
+  if (!eventApi(e).can.delete) throw forbidden();
+  db.events = db.events.filter((x) => x.id !== e.id);
+  log('event_deleted', 'warning', e.id, e.title);
+  return { ok: true };
+});
+
+// Biblioteca (en la demo el fichero se guarda como data URL; máximo 2 MB por el límite de localStorage)
+const DOC_CATEGORIES = ['publications', 'posters', 'templates', 'graphics', 'training', 'other'];
+const docApi = (d: Doc) => ({
+  id: d.id, title: d.title, description: d.description, category: d.category, url: d.url, updatedAt: d.updatedAt,
+  file: d.file ? { name: d.file.name, contentType: d.file.contentType, size: d.file.size, url: d.file.dataUrl } : null,
+});
+const getDoc = (id: Id) => db.documents.find((x) => x.id === id) ?? (() => { throw notFound('Este documento no existe.'); })();
+function docInput(b: any) {
+  const fields: Record<string, string> = {};
+  const title = String(b.title ?? '').trim();
+  if (!title) fields.title = 'Escribe el título.';
+  if (!DOC_CATEGORIES.includes(b.category)) fields.category = 'Elige una categoría.';
+  const url = String(b.url ?? '').trim() || null;
+  if (url && !/^https?:\/\/\S+$/i.test(url)) fields.url = 'Escribe un enlace que empiece por https://';
+  if (Object.keys(fields).length) throw bad('Revisa los campos marcados.', fields);
+  return { title, category: String(b.category), description: String(b.description ?? '').trim(), url };
+}
+route('GET', '/documents', () => {
+  me();
+  return { documents: [...db.documents].sort((a, b) => a.title.localeCompare(b.title, 'es')).map(docApi) };
+});
+route('GET', '/documents/:id', (p) => ({ document: docApi(getDoc(p.id)) }));
+route('POST', '/documents', (_p, b) => {
+  need('documents.manage');
+  const d: Doc = { id: uid(), file: null, updatedAt: now(), ...docInput(b) };
+  db.documents.push(d);
+  return { document: docApi(d) };
+});
+route('PUT', '/documents/:id', (p, b) => {
+  need('documents.manage');
+  const d = getDoc(p.id);
+  Object.assign(d, docInput(b), { updatedAt: now() });
+  return { document: docApi(d) };
+});
+route('DELETE', '/documents/:id', (p) => {
+  need('documents.manage');
+  getDoc(p.id);
+  db.documents = db.documents.filter((x) => x.id !== p.id);
+  return { ok: true };
+});
+route('PUT', '/documents/:id/file', (p, b, q) => {
+  need('documents.manage');
+  const d = getDoc(p.id);
+  const m = typeof b === 'string' ? /^data:(application\/pdf|image\/(?:jpeg|png|webp));base64,/.exec(b) : null;
+  if (!m) throw bad('El fichero tiene que ser PDF, JPG, PNG o WebP.');
+  const size = Math.round(((b as string).length - m[0].length) * 0.75);
+  if (size > 2_000_000) throw bad('En la demo el fichero puede ocupar como máximo 2 MB.');
+  d.file = { name: (q.get('name') ?? 'documento').slice(0, 200), contentType: m[1], size, dataUrl: b as string };
+  return { document: docApi(d) };
+});
+route('DELETE', '/documents/:id/file', (p) => {
+  need('documents.manage');
+  const d = getDoc(p.id);
+  d.file = null;
+  return { document: docApi(d) };
+});
+
+// Panel de datos (mismas entidades, columnas y filtros que el servidor)
+type Cell = string | number | null;
+interface ExploreRow { date: string; text: string; campaignIds: Id[]; tableIds: Id[]; userId: Id | null; cells: Record<string, Cell> }
+type Col = { key: string; label: string; type: 'text' | 'datetime' | 'date' | 'number' | 'money' };
+const userName = (id: Id | null | undefined) => db.users.find((u) => u.id === id)?.displayName ?? null;
+const tableName = (id: Id | null | undefined) => db.tables.find((t) => t.id === id)?.name ?? null;
+const tableCampaigns = (id: Id | null | undefined) =>
+  db.tables.find((t) => t.id === id)?.functions.filter((f) => f.campaignId).map((f) => f.campaignId as Id) ?? [];
+const STATUS_ES: Record<string, string> = { active: 'Activa', upcoming: 'Próxima', finished: 'Finalizada' };
+const EXPLORE: Record<string, { perms: string[]; filters: string[]; columns: Col[]; rows: () => ExploreRow[] }> = {
+  signatures: {
+    perms: ['signatures.view'], filters: ['campaignId', 'tableId', 'userId'],
+    columns: [
+      { key: 'createdAt', label: 'Fecha y hora', type: 'datetime' }, { key: 'campaign', label: 'Campaña', type: 'text' },
+      { key: 'table', label: 'Mesa', type: 'text' }, { key: 'user', label: 'Registrada por', type: 'text' },
+      { key: 'method', label: 'Método', type: 'text' }, { key: 'review', label: 'Revisión', type: 'text' },
+    ],
+    rows: () => db.signatures.map((x) => {
+      const cells = {
+        createdAt: x.createdAt, campaign: db.campaigns.find((c) => c.id === x.campaignId)?.name ?? null, table: tableName(x.tableId),
+        user: userName(x.createdBy), method: x.method === 'physical' ? 'En papel' : 'Digital',
+        review: x.reviewStatus === 'valid' ? 'Válida' : x.reviewStatus === 'rejected' ? 'Rechazada' : 'Pendiente',
+      };
+      return { date: x.createdAt, text: [cells.campaign, cells.table, cells.user].join(' '), campaignIds: [x.campaignId], tableIds: x.tableId ? [x.tableId] : [], userId: x.createdBy, cells };
+    }),
+  },
+  contacts: {
+    perms: ['people.view'], filters: ['campaignId', 'tableId', 'userId'],
+    columns: [
+      { key: 'createdAt', label: 'Fecha y hora', type: 'datetime' }, { key: 'name', label: 'Nombre', type: 'text' },
+      { key: 'phone', label: 'Teléfono', type: 'text' }, { key: 'email', label: 'Correo', type: 'text' },
+      { key: 'location', label: 'Localidad', type: 'text' }, { key: 'table', label: 'Mesa', type: 'text' },
+      { key: 'user', label: 'Registrado por', type: 'text' }, { key: 'consent', label: 'Finalidad del consentimiento', type: 'text' },
+    ],
+    rows: () => db.tablePeople.map((x) => {
+      const p = db.people.find((y) => y.id === x.personId);
+      const cells = {
+        createdAt: x.createdAt, name: p?.name ?? null, phone: p?.phone ?? null, email: p?.email ?? null, location: p?.location ?? null,
+        table: tableName(x.tableId), user: userName(x.createdBy), consent: p?.consentPurpose ?? null,
+      };
+      return { date: x.createdAt, text: [cells.name, cells.phone, cells.email, cells.location, cells.table, cells.user].join(' '), campaignIds: tableCampaigns(x.tableId), tableIds: [x.tableId], userId: x.createdBy, cells };
+    }),
+  },
+  sales: {
+    perms: [], filters: ['campaignId', 'tableId', 'userId'],
+    columns: [
+      { key: 'createdAt', label: 'Fecha y hora', type: 'datetime' }, { key: 'table', label: 'Mesa', type: 'text' },
+      { key: 'user', label: 'Registrada por', type: 'text' }, { key: 'products', label: 'Productos', type: 'text' },
+      { key: 'units', label: 'Unidades', type: 'number' }, { key: 'total', label: 'Total', type: 'money' },
+    ],
+    rows: () => db.sales.map((x) => {
+      const products = x.items.map((i) => `${db.products.find((p) => p.id === i.productId)?.name ?? '—'} ×${i.quantity}`).join(', ');
+      const cells = { createdAt: x.createdAt, table: tableName(x.tableId), user: userName(x.createdBy), products, units: x.items.reduce((n, i) => n + i.quantity, 0), total: x.totalCents };
+      return { date: x.createdAt, text: [cells.table, cells.user, products].join(' '), campaignIds: tableCampaigns(x.tableId), tableIds: [x.tableId], userId: x.createdBy, cells };
+    }),
+  },
+  tables: {
+    perms: ['tables.view'], filters: ['campaignId', 'tableId', 'userId'],
+    columns: [
+      { key: 'name', label: 'Mesa', type: 'text' }, { key: 'zone', label: 'Zona', type: 'text' },
+      { key: 'startsAt', label: 'Empieza', type: 'datetime' }, { key: 'endsAt', label: 'Termina', type: 'datetime' },
+      { key: 'organizer', label: 'Organiza', type: 'text' }, { key: 'status', label: 'Estado', type: 'text' },
+      { key: 'functions', label: 'Funciones', type: 'text' }, { key: 'attendees', label: 'Asistentes', type: 'number' },
+      { key: 'contacts', label: 'Contactos', type: 'number' }, { key: 'signatures', label: 'Firmas', type: 'number' },
+      { key: 'sales', label: 'Ventas', type: 'number' }, { key: 'revenue', label: 'Ingresos', type: 'money' },
+    ],
+    rows: () => db.tables.map((t) => {
+      const sales = db.sales.filter((x) => x.tableId === t.id);
+      const functions = FUNCTION_TYPES.filter((ft) => t.functions.some((f) => f.key === ft.key)).map((ft) => {
+        const cid = t.functions.find((f) => f.key === ft.key)?.campaignId;
+        const c = cid ? db.campaigns.find((x) => x.id === cid) : undefined;
+        return c ? `${ft.name} (${c.name})` : ft.name;
+      }).join(', ');
+      const cells = {
+        name: t.name, zone: t.zone, startsAt: t.startsAt, endsAt: t.endsAt, organizer: userName(t.organizerId), status: STATUS_ES[status(t)],
+        functions, attendees: activeAttendees(t.id).length, contacts: db.tablePeople.filter((x) => x.tableId === t.id).length,
+        signatures: db.signatures.filter((x) => x.tableId === t.id).length, sales: sales.length, revenue: sales.reduce((n, x) => n + x.totalCents, 0),
+      };
+      return { date: t.startsAt, text: [t.name, t.zone, t.address, cells.organizer].join(' '), campaignIds: tableCampaigns(t.id), tableIds: [t.id], userId: t.organizerId, cells };
+    }),
+  },
+  campaigns: {
+    perms: [], filters: ['campaignId', 'tableId', 'userId'],
+    columns: [
+      { key: 'name', label: 'Campaña', type: 'text' }, { key: 'status', label: 'Estado', type: 'text' },
+      { key: 'startsOn', label: 'Inicio', type: 'date' }, { key: 'endsOn', label: 'Fin', type: 'date' },
+      { key: 'goal', label: 'Objetivo', type: 'number' }, { key: 'signatures', label: 'Firmas', type: 'number' },
+      { key: 'tables', label: 'Mesas', type: 'number' }, { key: 'createdBy', label: 'Creada por', type: 'text' },
+      { key: 'createdAt', label: 'Creada', type: 'datetime' },
+    ],
+    rows: () => db.campaigns.map((c) => {
+      const tables = db.tables.filter((t) => t.functions.some((f) => f.campaignId === c.id)).map((t) => t.id);
+      const cells = {
+        name: c.name, status: c.status === 'active' ? 'Activa' : 'Cerrada', startsOn: c.startsOn, endsOn: c.endsOn, goal: c.goal ?? null,
+        signatures: db.signatures.filter((x) => x.campaignId === c.id).length, tables: tables.length, createdBy: userName(c.createdBy), createdAt: c.createdAt,
+      };
+      return { date: c.createdAt, text: [c.name, c.description].join(' '), campaignIds: [c.id], tableIds: tables, userId: c.createdBy ?? null, cells };
+    }),
+  },
+  events: {
+    perms: [], filters: ['userId'],
+    columns: [
+      { key: 'title', label: 'Evento', type: 'text' }, { key: 'category', label: 'Categoría', type: 'text' },
+      { key: 'startsAt', label: 'Empieza', type: 'datetime' }, { key: 'endsAt', label: 'Termina', type: 'datetime' },
+      { key: 'place', label: 'Lugar', type: 'text' }, { key: 'createdBy', label: 'Creado por', type: 'text' },
+    ],
+    rows: () => db.events.map((e) => {
+      const category = EVENT_CATEGORIES.find((c) => c.key === e.category)?.name ?? '';
+      const cells = { title: e.title, category, startsAt: e.startsAt, endsAt: e.endsAt, place: e.place, createdBy: userName(e.createdBy) };
+      return { date: e.startsAt, text: [e.title, e.description, e.place, category].join(' '), campaignIds: [], tableIds: [], userId: e.createdBy, cells };
+    }),
+  },
+};
+const madridDay = (iso: string) => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Madrid' }).format(new Date(iso));
+route('GET', '/explore/options', () => {
+  need('data.explore');
+  return {
+    entities: Object.entries(EXPLORE).map(([key, e]) => ({ key, filters: e.filters })),
+    campaigns: db.campaigns.map((c) => ({ id: c.id, name: c.name })),
+    tables: [...db.tables].sort((a, b) => b.startsAt.localeCompare(a.startsAt)).map((t) => ({ id: t.id, name: t.name, startsAt: t.startsAt })),
+    users: [...db.users].sort((a, b) => a.displayName.localeCompare(b.displayName, 'es')).map((u) => ({ id: u.id, name: u.displayName })),
+  };
+});
+route('GET', '/explore/:entity', (p, _b, q) => {
+  need('data.explore');
+  const e = EXPLORE[p.entity] ?? (() => { throw notFound(); })();
+  if (!e.perms.every(can)) throw forbidden('Para consultar estos datos necesitas otro permiso.');
+  const term = (q.get('q') ?? '').trim().toLowerCase();
+  const from = q.get('from');
+  const to = q.get('to');
+  const f = (k: string) => (e.filters.includes(k) ? q.get(k) : null);
+  const [cid, tid, uidF] = [f('campaignId'), f('tableId'), f('userId')];
+  const rows = e.rows()
+    .filter((r) =>
+      (!term || r.text.toLowerCase().includes(term)) &&
+      (!from || madridDay(r.date) >= from) && (!to || madridDay(r.date) <= to) &&
+      (!cid || r.campaignIds.includes(cid)) && (!tid || r.tableIds.includes(tid)) && (!uidF || r.userId === uidF))
+    .sort((a, b) => b.date.localeCompare(a.date));
+  const exporting = q.get('export') === '1';
+  const page = Math.max(1, Number(q.get('page') ?? 1) || 1);
+  const size = exporting ? 5000 : 25;
+  if (exporting) log('data_exported', 'warning', p.entity);
+  return {
+    entity: p.entity, columns: e.columns, total: rows.length, page: exporting ? 1 : page, pageSize: size,
+    rows: rows.slice(exporting ? 0 : (page - 1) * size, (exporting ? 0 : (page - 1) * size) + size).map((r) => r.cells),
   };
 });
 

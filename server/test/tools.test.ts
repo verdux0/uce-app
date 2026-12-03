@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import { pool } from '../src/db.ts';
-import { HOUR, iso, tableInput, userWithRoles, useTestApp } from './helpers.ts';
+import { HOUR, iso, tableInput, userWithRoles, useTestApp, withSignatures } from './helpers.ts';
 
 useTestApp();
 
@@ -9,7 +9,7 @@ useTestApp();
 async function activeTableWithAttendee(over: Record<string, unknown> = {}) {
   const creator = await userWithRoles(['registered', 'table_creator'], 'Creadora');
   const table = (await creator.client.post('/tables', tableInput(over))).body.table;
-  const worker = await userWithRoles(['registered'], 'Voluntaria');
+  const worker = await userWithRoles(['registered', 'affiliate'], 'Voluntaria');
   await worker.client.post(`/tables/${table.id}/attend`);
   return { creator, worker, table };
 }
@@ -21,7 +21,7 @@ async function enableSignatures() {
 describe('Herramientas: quién puede registrar', () => {
   test('quien no asiste no puede registrar', async () => {
     const { table } = await activeTableWithAttendee();
-    const outsider = await userWithRoles(['registered'], 'Fuera');
+    const outsider = await userWithRoles(['registered', 'affiliate'], 'Fuera');
     const res = await outsider.client.post(`/tables/${table.id}/propaganda`, { materialType: 'flyers', quantity: 5 });
     assert.equal(res.status, 403);
   });
@@ -113,18 +113,18 @@ describe('Firmas', () => {
   }
 
   test('desactivadas por defecto: el servidor lo bloquea', async () => {
-    const { worker, table } = await activeTableWithAttendee();
     const admin = await userWithRoles(['registered', 'admin'], 'Admin');
     const c = await campaign(admin);
+    const { worker, table } = await activeTableWithAttendee({ functions: withSignatures(c.id) });
     const res = await worker.client.post(`/tables/${table.id}/signatures`, { campaignId: c.id, method: 'digital', data: {} });
     assert.equal(res.body.error.code, 'feature_disabled');
   });
 
   test('se guardan cifradas, separadas y validadas contra el formulario', async () => {
     await enableSignatures();
-    const { worker, table } = await activeTableWithAttendee();
     const admin = await userWithRoles(['registered', 'admin'], 'Admin');
     const c = await campaign(admin);
+    const { worker, table } = await activeTableWithAttendee({ functions: withSignatures(c.id) });
 
     const missing = await worker.client.post(`/tables/${table.id}/signatures`, { campaignId: c.id, method: 'digital', data: {} });
     assert.equal(missing.status, 400);
@@ -152,9 +152,9 @@ describe('Firmas', () => {
 
   test('rechaza DNI/NIE completos', async () => {
     await enableSignatures();
-    const { worker, table } = await activeTableWithAttendee();
     const admin = await userWithRoles(['registered', 'admin'], 'Admin');
     const c = await campaign(admin);
+    const { worker, table } = await activeTableWithAttendee({ functions: withSignatures(c.id) });
     for (const id of ['12345678Z', 'X1234567L', '12345678-z']) {
       const res = await worker.client.post(`/tables/${table.id}/signatures`, {
         campaignId: c.id,

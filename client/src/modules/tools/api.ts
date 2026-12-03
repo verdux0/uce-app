@@ -20,6 +20,8 @@ export interface Campaign {
   description: string;
   status: 'active' | 'closed';
   formSchema: FormField[];
+  /** Objetivo de firmas (null = sin objetivo). */
+  goal: number | null;
   signatureCount: number;
   /** Fechas opcionales «2026-11-26». */
   startsOn: string | null;

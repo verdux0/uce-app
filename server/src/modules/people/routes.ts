@@ -73,7 +73,8 @@ peopleRouter.get('/people/search', async (req, res) => {
     .parse(req.query);
   if (!hasPermission(req, 'people.view')) {
     if (!tableId) throw forbidden();
-    await assertCanRecord(req, tableId);
+    // El buscador sirve a «Recoger contactos» y a «Firma» (vincular a una persona).
+    await assertCanRecord(req, tableId, ['contacts', 'signatures']);
   }
   const d = digits(q);
   const { rows } = await pool.query(
@@ -104,7 +105,7 @@ peopleRouter.post('/tables/:tableId/people', async (req, res) => {
           })
           .parse(req.body);
 
-  await assertCanRecord(req, tableId);
+  await assertCanRecord(req, tableId, 'contacts');
 
   const result = await withTransaction(async (db) => {
     let personId: string;

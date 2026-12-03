@@ -14,6 +14,20 @@ export function campaignWhen(c: Pick<Campaign, 'startsOn' | 'endsOn' | 'current'
   return 'Terminada';
 }
 
+const num = new Intl.NumberFormat('es-ES');
+
+/** «123 de 500 firmas» con barra de progreso. */
+export function GoalProgress({ count, goal }: { count: number; goal: number }) {
+  return (
+    <div className={s.goal}>
+      <span>
+        <strong>{num.format(count)}</strong> de {num.format(goal)} firmas ({Math.min(100, Math.round((count / goal) * 100))} %)
+      </span>
+      <progress value={Math.min(count, goal)} max={goal} aria-label="Firmas recogidas sobre el objetivo" />
+    </div>
+  );
+}
+
 /** Tarjeta de campaña de firmas (inicio y administración). La portada es opcional. */
 export function CampaignCard({ campaign: c, to }: { campaign: Campaign; to?: string }) {
   return (
@@ -36,6 +50,7 @@ export function CampaignCard({ campaign: c, to }: { campaign: Campaign; to?: str
       <p className={s.meta}>
         <CalendarDays size={18} aria-hidden /> {campaignWhen(c)}
       </p>
+      {c.goal !== null && <GoalProgress count={c.signatureCount} goal={c.goal} />}
       {c.description && <p className={s.description}>{c.description}</p>}
     </Card>
   );

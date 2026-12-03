@@ -84,7 +84,7 @@ describe('Mesas: permisos', () => {
 
   test('la lista de asistentes exige tables.attendees.view', async () => {
     const { table } = await createTable();
-    const user = await userWithRoles(['registered']);
+    const user = await userWithRoles(['registered', 'affiliate']);
     await user.client.post(`/tables/${table.id}/attend`);
     assert.equal((await user.client.get(`/tables/${table.id}/attendees`)).status, 403);
 
@@ -103,7 +103,7 @@ describe('Mesas: permisos', () => {
 describe('Mesas: asistencia y capacidad', () => {
   test('asistir sube el contador; repetir no duplica; cancelar libera la plaza', async () => {
     const { table } = await createTable({ maxAttendees: 2 });
-    const user = await userWithRoles(['registered']);
+    const user = await userWithRoles(['registered', 'affiliate']);
 
     const a = await user.client.post(`/tables/${table.id}/attend`);
     assert.equal(a.status, 200);
@@ -125,8 +125,8 @@ describe('Mesas: asistencia y capacidad', () => {
 
   test('con la mesa llena se rechaza con «No quedan plazas»', async () => {
     const { table } = await createTable({ maxAttendees: 1 });
-    const u1 = await userWithRoles(['registered'], 'Uno');
-    const u2 = await userWithRoles(['registered'], 'Dos');
+    const u1 = await userWithRoles(['registered', 'affiliate'], 'Uno');
+    const u2 = await userWithRoles(['registered', 'affiliate'], 'Dos');
     assert.equal((await u1.client.post(`/tables/${table.id}/attend`)).status, 200);
     const full = await u2.client.post(`/tables/${table.id}/attend`);
     assert.equal(full.status, 409);
@@ -135,7 +135,7 @@ describe('Mesas: asistencia y capacidad', () => {
 
   test('CONCURRENCIA: 20 personas a la vez por 5 plazas → exactamente 5 dentro', async () => {
     const { table } = await createTable({ maxAttendees: 5 });
-    const users = await Promise.all(Array.from({ length: 20 }, (_, i) => userWithRoles(['registered'], `U${i}`)));
+    const users = await Promise.all(Array.from({ length: 20 }, (_, i) => userWithRoles(['registered', 'affiliate'], `U${i}`)));
     const results = await Promise.all(users.map((u) => u.client.post(`/tables/${table.id}/attend`)));
 
     assert.equal(results.filter((r) => r.status === 200).length, 5);
@@ -149,7 +149,7 @@ describe('Mesas: asistencia y capacidad', () => {
 
   test('CONCURRENCIA: el mismo usuario pulsando 10 veces a la vez ocupa una sola plaza', async () => {
     const { table } = await createTable({ maxAttendees: 5 });
-    const user = await userWithRoles(['registered']);
+    const user = await userWithRoles(['registered', 'affiliate']);
     const results = await Promise.all(Array.from({ length: 10 }, () => user.client.post(`/tables/${table.id}/attend`)));
     assert.ok(results.every((r) => r.status === 200));
     const { rows } = await pool.query('SELECT count(*)::int AS n FROM table_attendance WHERE table_id = $1', [table.id]);
@@ -158,18 +158,18 @@ describe('Mesas: asistencia y capacidad', () => {
 
   test('no se puede asistir ni cancelar en una mesa finalizada', async () => {
     const { creator, table } = await createTable();
-    const user = await userWithRoles(['registered']);
+    const user = await userWithRoles(['registered', 'affiliate']);
     await user.client.post(`/tables/${table.id}/attend`);
     await creator.client.post(`/tables/${table.id}/finish`);
 
     assert.equal((await user.client.del(`/tables/${table.id}/attend`)).body.error.code, 'table_finished');
-    const other = await userWithRoles(['registered'], 'Tarde');
+    const other = await userWithRoles(['registered', 'affiliate'], 'Tarde');
     assert.equal((await other.client.post(`/tables/${table.id}/attend`)).body.error.code, 'table_finished');
   });
 
   test('se puede apuntar a una mesa próxima', async () => {
     const { table } = await createTable({ startsAt: iso(HOUR), endsAt: iso(2 * HOUR) });
-    const user = await userWithRoles(['registered']);
+    const user = await userWithRoles(['registered', 'affiliate']);
     const res = await user.client.post(`/tables/${table.id}/attend`);
     assert.equal(res.status, 200);
     assert.equal(res.body.table.status, 'upcoming');
@@ -177,7 +177,7 @@ describe('Mesas: asistencia y capacidad', () => {
 
   test('no se pueden poner menos plazas que asistentes', async () => {
     const { creator, table } = await createTable({ maxAttendees: 3 });
-    for (const n of ['A', 'B']) await (await userWithRoles(['registered'], n)).client.post(`/tables/${table.id}/attend`);
+    for (const n of ['A', 'B']) await (await userWithRoles(['registered', 'affiliate'], n)).client.post(`/tables/${table.id}/attend`);
     const res = await creator.client.put(`/tables/${table.id}`, tableInput({ maxAttendees: 1 }));
     assert.equal(res.status, 400);
     assert.ok(res.body.error.fields.maxAttendees);

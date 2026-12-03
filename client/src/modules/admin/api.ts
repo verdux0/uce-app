@@ -60,14 +60,17 @@ export interface PersonFull {
 export interface SignatureRow {
   id: string;
   campaignName: string;
+  tableId: string | null;
   tableName: string | null;
+  /** Quién la registró. */
+  createdByName: string | null;
   date: string;
   method: 'physical' | 'digital';
   reviewStatus: 'pending' | 'valid' | 'rejected';
   hasPerson: boolean;
   createdAt: string;
 }
-export interface SignatureDetail extends Omit<SignatureRow, 'hasPerson' | 'createdAt'> {
+export interface SignatureDetail extends Omit<SignatureRow, 'hasPerson' | 'createdAt' | 'tableId' | 'createdByName'> {
   personName: string | null;
   formSchema: FormField[];
   data: Record<string, string | number | boolean>;
@@ -89,6 +92,7 @@ export interface CampaignInput {
   status: 'active' | 'closed';
   startsOn: string | null;
   endsOn: string | null;
+  goal: number | null;
   formSchema: FormField[];
 }
 
@@ -102,7 +106,7 @@ export const phase3Api = {
   deletePerson: (id: string) => api.del(`/people/${id}`),
 
   signatures: (campaignId: string) =>
-    api.get<{ signatures: SignatureRow[] }>(`/signatures${campaignId ? `?campaignId=${campaignId}` : ''}`).then((r) => r.signatures),
+    api.get<{ signatures: SignatureRow[]; total: number }>(`/signatures${campaignId ? `?campaignId=${campaignId}` : ''}`),
   signature: (id: string) => api.get<{ signature: SignatureDetail }>(`/signatures/${id}`).then((r) => r.signature),
   review: (id: string, status: SignatureRow['reviewStatus']) => api.patch(`/signatures/${id}/review`, { status }),
 
@@ -119,5 +123,52 @@ export const phase3Api = {
   setFlag: (key: string, enabled: boolean) => api.put(`/settings/flags/${key}`, { enabled }),
 };
 
+// ---------- Panel de datos ----------
+
+export type ExploreEntity = 'signatures' | 'contacts' | 'sales' | 'tables' | 'campaigns' | 'events';
+export type ExploreFilter = 'campaignId' | 'tableId' | 'userId';
+export interface ExploreOptions {
+  entities: { key: ExploreEntity; filters: ExploreFilter[] }[];
+  campaigns: { id: string; name: string }[];
+  tables: { id: string; name: string; startsAt: string }[];
+  users: { id: string; name: string }[];
+}
+export interface ExploreQuery {
+  q?: string;
+  from?: string;
+  to?: string;
+  campaignId?: string;
+  tableId?: string;
+  userId?: string;
+  page?: number;
+}
+export interface ExploreResult {
+  entity: ExploreEntity;
+  columns: { key: string; label: string; type: 'text' | 'datetime' | 'date' | 'number' | 'money' }[];
+  rows: Record<string, string | number | null>[];
+  total: number;
+  page: number;
+  pageSize: number;
+}
+
+const qs = (o: Record<string, string | number | undefined>) =>
+  new URLSearchParams(Object.entries(o).filter(([, v]) => v !== undefined && v !== '') as [string, string][]).toString();
+
+export const exploreApi = {
+  options: () => api.get<ExploreOptions>('/explore/options'),
+  query: (entity: ExploreEntity, f: ExploreQuery) => api.get<ExploreResult>(`/explore/${entity}?${qs({ ...f })}`),
+  /** Todo (hasta 5000 filas) para el CSV. Queda registrado. */
+  exportAll: (entity: ExploreEntity, f: ExploreQuery) =>
+    api.get<ExploreResult>(`/explore/${entity}?${qs({ ...f, page: undefined, export: '1' })}`),
+};
+
 /** Permisos que dan acceso a alguna sección de Administración. */
-export const ADMIN_PERMISSIONS = ['users.view', 'people.view', 'signatures.view', 'signatures.manage', 'sales.manage', 'settings.manage'];
+export const ADMIN_PERMISSIONS = [
+  'users.view',
+  'people.view',
+  'signatures.view',
+  'signatures.manage',
+  'sales.manage',
+  'settings.manage',
+  'data.explore',
+];

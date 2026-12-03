@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link } from 'react-router';
 import {
   ChevronRight,
+  Database,
   KeyRound,
   ListChecks,
   PenLine,
@@ -27,6 +28,7 @@ const SECTIONS: { to: string; label: string; hint: string; icon: LucideIcon; per
   { to: '/admin/campanas', label: 'Campañas de firmas', hint: 'Formularios de cada campaña', icon: ListChecks, perm: 'signatures.manage' },
   { to: '/admin/catalogo', label: 'Catálogo', hint: 'Productos y precios', icon: ShoppingCart, perm: 'sales.manage' },
   { to: '/admin/ajustes', label: 'Ajustes', hint: 'Activar o desactivar funciones', icon: Settings, perm: 'settings.manage' },
+  { to: '/admin/datos', label: 'Consultar datos', hint: 'Buscar y exportar firmas, contactos, ventas…', icon: Database, perm: 'data.explore' },
 ];
 
 /** Menú de administración: solo aparecen las secciones para las que hay permiso. */

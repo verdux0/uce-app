@@ -33,6 +33,14 @@ const campaignBody = z.object({
   status: z.enum(['active', 'closed']).default('active'),
   startsOn: isoDay,
   endsOn: isoDay,
+  /** Objetivo de firmas (opcional). */
+  goal: z.coerce
+    .number({ error: 'Escribe un número.' })
+    .int('Tiene que ser un número entero.')
+    .min(1, 'Al menos 1.')
+    .max(10_000_000)
+    .nullable()
+    .default(null),
   formSchema: z
     .array(formField)
     .max(20, 'Máximo 20 campos: pide solo los datos necesarios.')
@@ -97,6 +105,8 @@ const campaignApi = (r: any) => ({
   current: r.is_current,
   coverUrl: r.cover_at ? `/api/campaigns/${r.id}/cover?v=${new Date(r.cover_at).getTime()}` : null,
   formSchema: r.form_schema,
+  /** Objetivo de firmas (null = sin objetivo). */
+  goal: r.goal,
   signatureCount: r.signature_count ?? 0,
   createdAt: r.created_at,
 });
@@ -120,9 +130,9 @@ signaturesRouter.get('/campaigns', async (req, res) => {
 signaturesRouter.post('/campaigns', requirePermission('signatures.manage'), async (req, res) => {
   const b = campaignBody.parse(req.body);
   const { rows } = await pool.query(
-    `INSERT INTO signature_campaigns (name, description, status, form_schema, starts_on, ends_on, created_by)
-     VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
-    [b.name, b.description, b.status, JSON.stringify(b.formSchema), b.startsOn, b.endsOn, req.user!.id],
+    `INSERT INTO signature_campaigns (name, description, status, form_schema, starts_on, ends_on, goal, created_by)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
+    [b.name, b.description, b.status, JSON.stringify(b.formSchema), b.startsOn, b.endsOn, b.goal, req.user!.id],
   );
   await logSecurity({ type: 'campaign_created', targetId: rows[0].id }, req);
   res.status(201).json({ campaign: await getCampaign(rows[0].id) });
@@ -132,9 +142,10 @@ signaturesRouter.put('/campaigns/:id', requirePermission('signatures.manage'), a
   const id = uuid.parse(req.params.id);
   const b = campaignBody.parse(req.body);
   const { rowCount } = await pool.query(
-    `UPDATE signature_campaigns SET name = $2, description = $3, status = $4, form_schema = $5, starts_on = $6, ends_on = $7
+    `UPDATE signature_campaigns SET name = $2, description = $3, status = $4, form_schema = $5, starts_on = $6, ends_on = $7,
+            goal = $8
       WHERE id = $1`,
-    [id, b.name, b.description, b.status, JSON.stringify(b.formSchema), b.startsOn, b.endsOn],
+    [id, b.name, b.description, b.status, JSON.stringify(b.formSchema), b.startsOn, b.endsOn, b.goal],
   );
   if (!rowCount) throw notFound('Esta campaña no existe.');
   await logSecurity({ type: 'campaign_changed', targetId: id }, req);
@@ -196,7 +207,8 @@ signaturesRouter.post('/tables/:tableId/signatures', async (req, res) => {
   const tableId = uuid.parse(req.params.tableId);
   const b = z
     .object({
-      campaignId: uuid,
+      /** Opcional: la mesa ya tiene su campaña. Si llega, tiene que ser la misma. */
+      campaignId: uuid.optional(),
       personId: uuid.nullable().default(null),
       method: z.enum(['physical', 'digital']),
       data: z.record(z.string(), z.unknown()).default({}),
@@ -204,7 +216,11 @@ signaturesRouter.post('/tables/:tableId/signatures', async (req, res) => {
     .parse(req.body);
 
   await assertEnabled('signatures_enabled');
-  await assertCanRecord(req, tableId);
+  const { campaignId } = await assertCanRecord(req, tableId, 'signatures');
+  if (!campaignId) throw badRequest('Esta mesa no tiene campaña de firmas.');
+  if (b.campaignId && b.campaignId !== campaignId) {
+    throw badRequest('En esta mesa solo se recogen firmas para su campaña.');
+  }
 
   const id = await withTransaction(async (db) => {
     const c = await db.query(
@@ -212,7 +228,7 @@ signaturesRouter.post('/tables/:tableId/signatures', async (req, res) => {
               (status = 'active' AND (starts_on IS NULL OR starts_on <= current_date)
                                  AND (ends_on IS NULL OR ends_on >= current_date)) AS is_current
          FROM signature_campaigns WHERE id = $1`,
-      [b.campaignId],
+      [campaignId],
     );
     if (!c.rows[0]) throw notFound('Esta campaña no existe.');
     if (!c.rows[0].is_current) throw badRequest('Esta campaña no está en curso (cerrada o fuera de sus fechas).');
@@ -225,7 +241,7 @@ signaturesRouter.post('/tables/:tableId/signatures', async (req, res) => {
     const { rows } = await db.query(
       `INSERT INTO signature_records (campaign_id, table_id, person_id, collection_method, created_by)
        VALUES ($1, $2, $3, $4, $5) RETURNING id`,
-      [b.campaignId, tableId, b.personId, b.method, req.user!.id],
+      [campaignId, tableId, b.personId, b.method, req.user!.id],
     );
     const enc = encryptJson(data);
     await db.query(
@@ -248,25 +264,40 @@ signaturesRouter.delete('/signatures/:id', async (req, res) => {
   res.json({ ok: true });
 });
 
-/** Listado SIN el contenido del formulario. */
+const SIGNATURE_LIST_LIMIT = 2000;
+
+/**
+ * Listado SIN el contenido del formulario. Con campaignId es el registro de la campaña:
+ * todas sus firmas, vengan de la mesa que vengan, con quién y cuándo las registró.
+ */
 signaturesRouter.get('/signatures', requirePermission('signatures.view'), async (req, res) => {
   await assertEnabled('signatures_enabled');
   const { campaignId } = z.object({ campaignId: uuid.optional() }).parse(req.query);
-  const { rows } = await pool.query(
-    `SELECT r.id, r.signature_date, r.collection_method, r.review_status, r.created_at,
-            c.name AS campaign_name, t.name AS table_name, (r.person_id IS NOT NULL) AS has_person
-       FROM signature_records r
-       JOIN signature_campaigns c ON c.id = r.campaign_id
-       LEFT JOIN activity_tables t ON t.id = r.table_id
-      WHERE $1::uuid IS NULL OR r.campaign_id = $1
-      ORDER BY r.created_at DESC LIMIT 500`,
-    [campaignId ?? null],
-  );
+  const [{ rows }, total] = await Promise.all([
+    pool.query(
+      `SELECT r.id, r.signature_date, r.collection_method, r.review_status, r.created_at, r.table_id,
+              c.name AS campaign_name, t.name AS table_name, u.display_name AS created_by_name,
+              (r.person_id IS NOT NULL) AS has_person
+         FROM signature_records r
+         JOIN signature_campaigns c ON c.id = r.campaign_id
+         LEFT JOIN activity_tables t ON t.id = r.table_id
+         LEFT JOIN users u ON u.id = r.created_by
+        WHERE $1::uuid IS NULL OR r.campaign_id = $1
+        ORDER BY r.created_at DESC LIMIT ${SIGNATURE_LIST_LIMIT}`,
+      [campaignId ?? null],
+    ),
+    pool.query('SELECT count(*)::int AS n FROM signature_records WHERE $1::uuid IS NULL OR campaign_id = $1', [
+      campaignId ?? null,
+    ]),
+  ]);
   res.json({
+    total: total.rows[0].n,
     signatures: rows.map((r) => ({
       id: r.id,
       campaignName: r.campaign_name,
+      tableId: r.table_id,
       tableName: r.table_name,
+      createdByName: r.created_by_name,
       date: r.signature_date,
       method: r.collection_method,
       reviewStatus: r.review_status,
